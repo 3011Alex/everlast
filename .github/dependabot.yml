@@ -1,0 +1,28 @@
+version: 2
+# Weitere Ökosysteme (npm, docker, opentofu) kommen mit den Etappen dazu, in denen die Verzeichnisse entstehen.
+# Cooldown: neue Versionen erst nach einigen Tagen übernehmen – kompromittierte Releases werden meist
+# innerhalb von Stunden entdeckt und zurückgezogen (siehe ADR 0002).
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "ci"
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      npm:
+        patterns: ["*"]
+    commit-message:
+      prefix: "deps"

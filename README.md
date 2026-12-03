@@ -1,0 +1,50 @@
+# everlast – NotebookLM-Klon als Infrastruktur-Showcase
+
+Quellen (PDF, Text) hochladen und mit ihnen chatten – Antworten mit Quellenangaben. Die App ist bewusst klein;
+der Schwerpunkt liegt auf der Infrastruktur drumherum.
+
+> **Status: im Aufbau.** Die Ziele unten werden etappenweise umgesetzt; was bereits steht, zeigt die
+> [Roadmap](#roadmap). Nichts in dieser README behauptet einen Stand, der nicht im Repo nachprüfbar ist.
+
+## Ziele
+
+- **Infrastructure as Code mit OpenTofu** – der lokale Stack wird angewendet; Cloud-Module (AWS-Organisation,
+  Worker, Cloudflare, Vercel, Supabase) werden nur per `tofu test` und Plan geprüft, nie angewendet
+- **Sicherheit** – RLS mit echten Nutzer-Tokens getestet, Trivy, Gitleaks, zizmor, Dependabot, signierte Images,
+  gehärtete Container und Hosts
+- **Release-Gates und Blue/Green** mit Rollback; Canary als dokumentierte Option
+- **Skalierung** über zustandslose App-Instanzen und horizontal skalierende Worker an einer Postgres-Queue
+
+## Schnellstart
+
+Voraussetzungen: Linux, macOS oder WSL2 mit Docker Engine und [mise](https://mise.jdx.dev).
+
+```bash
+mise trust && mise install   # alle Werkzeuge in fester Version
+pnpm install
+make doctor                  # prüft Voraussetzungen
+make scan                    # dieselben Sicherheits-Scans wie in CI
+```
+
+## Roadmap
+
+| Etappe | Inhalt | Stand |
+|---|---|---|
+| 1 | Repo-Grundlagen, Security-Scans (Gitleaks, Trivy, zizmor), Dependabot | ✅ |
+| 2 | Datenbank, RLS, Token-Tests, Migrations-Parität | offen |
+| 3 | Lokaler Stack mit OpenTofu, Blue/Green, Release-Gates | offen |
+| 4 | App: Upload, Ingestion, Chat mit Zitaten | offen |
+| 5 | Release-Pipeline: SBOM, Signatur, GHCR | offen |
+| 6 | Cloud-Module (nur Plan), Host-Hardening | offen |
+| 7 | Doku, Runbooks, ADRs | offen |
+
+Entscheidungen: [docs/adr](docs/adr).
+
+## Mit Claude Code gebaut
+
+Dieses Projekt wurde mit [Claude Code](https://claude.com/claude-code) entwickelt. Arbeitsweise:
+
+- Jede Etappe ist ein Pull Request; ein unabhängiges Review (Mensch oder separater Agent) prüft den Diff.
+- `main` ist geschützt: Änderungen nur per Pull Request mit grünen Pflicht-Checks.
+- Merge und – sobald es echte Umgebungen gibt – Apply entscheidet ein Mensch. Technisch durchsetzbar ist das nur,
+  wenn Agenten mit einer eigenen Identität ohne Merge-Rechte arbeiten; in diesem Solo-Repo ist es eine Arbeitsregel.

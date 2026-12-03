@@ -1,0 +1,13 @@
+# Alle Werkzeuge mit fester Version – lokal und in CI identisch (`mise install`).
+[tools]
+node = "26.14.0"
+pnpm = "12.26.0"
+opentofu = "1.13.11"
+trivy = "0.77.0"
+gitleaks = "8.30.1"
+zizmor = "1.33.1"
+tflint = "0.66.0"
+cosign = "3.1.6"
+
+[settings]
+lockfile = true

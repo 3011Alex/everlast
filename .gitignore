@@ -1,0 +1,57 @@
+# Abhängigkeiten und Builds
+node_modules/
+.pnpm-store/
+.next/
+out/
+dist/
+coverage/
+.turbo/
+.vercel/
+*.tsbuildinfo
+next-env.d.ts
+.eslintcache
+*-debug.log*
+
+# Lokale Konfiguration und Geheimnisse – nie committen
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+mise.local.toml
+.mise.local.toml
+.claude/settings.local.json
+CLAUDE.local.md
+
+# OpenTofu: Variablen-Dateien, die automatisch geladen werden, State und Pläne enthalten Geheimnisse
+*.auto.tfvars
+*.auto.tfvars.json
+!*.auto.tfvars.example
+terraform.tfvars
+terraform.tfvars.json
+.terraform/
+.terraformrc
+terraform.rc
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+*.plan
+crash.log
+crash.*.log
+
+# Supabase (lokal)
+supabase/.branches/
+supabase/.temp/
+
+# Laufzeitdaten des lokalen Stacks
+infra/live/local/.runtime/
+
+# Scan-Berichte
+*.sarif
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json

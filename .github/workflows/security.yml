@@ -1,0 +1,81 @@
+name: security
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 4 * * 1" # wöchentlich: neue CVEs auch ohne Code-Änderung finden
+
+permissions: {}
+
+concurrency:
+  group: security-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  MISE_VERSION: "2026.12.2" # mise selbst fest; die Action prüft den Download gegen SHASUMS256.txt
+
+jobs:
+  secrets:
+    name: gitleaks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: gitleaks
+      - name: Gesamte Git-Historie auf Secrets prüfen
+        run: gitleaks git --config .gitleaks.toml --redact --verbose .
+
+  trivy:
+    name: trivy fs + config
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Trivy kommt bewusst über mise (feste Version, Lockfile) statt über eine Drittanbieter-Action – siehe ADR 0002
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: trivy
+      - name: Bericht für GitHub Code Scanning
+        run: trivy fs --scanners vuln,secret,misconfig --format sarif --output trivy.sarif .
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        if: ${{ !cancelled() && hashFiles('trivy.sarif') != '' }}
+        with:
+          sarif_file: trivy.sarif
+          category: trivy
+      - name: Gate – HIGH/CRITICAL mit verfügbarem Fix brechen den Build
+        run: trivy fs --scanners vuln,secret,misconfig --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 .
+
+  zizmor:
+    name: zizmor (GitHub-Actions-Sicherheit)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: zizmor
+      # Online-Modus: prüft auch, ob gepinnte SHAs wirklich zum Tag gehören (impostor-commit, ref-version-mismatch)
+      - run: zizmor .
+        env:
+          GH_TOKEN: ${{ github.token }}
