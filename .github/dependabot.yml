@@ -1,5 +1,4 @@
 version: 2
-# Weitere Ökosysteme (npm, docker, opentofu) kommen mit den Etappen dazu, in denen die Verzeichnisse entstehen.
 # Cooldown: neue Versionen erst nach einigen Tagen übernehmen – kompromittierte Releases werden meist
 # innerhalb von Stunden entdeckt und zurückgezogen (siehe ADR 0002).
 updates:
@@ -24,5 +23,25 @@ updates:
     groups:
       npm:
         patterns: ["*"]
+    commit-message:
+      prefix: "deps"
+
+  # Basis-Images im Dockerfile (per Digest gepinnt). Das Caddy-Image steht in HCL und wird manuell
+  # aktualisiert (Runbook release.md).
+  - package-ecosystem: docker
+    directory: /apps/web
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "deps"
+
+  - package-ecosystem: opentofu
+    directory: /infra/live/local
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: "deps"

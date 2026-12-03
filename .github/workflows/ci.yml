@@ -47,3 +47,39 @@ jobs:
 
       - name: pgTAP, RLS mit echten Tokens, Parität inkl. Selbsttest
         run: make test-db
+
+  e2e:
+    name: Release Ende-zu-Ende (Blue/Green, Rollback, Drift)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: node pnpm opentofu
+      - run: pnpm install --frozen-lockfile
+
+      - name: OpenTofu formatieren und validieren
+        run: |
+          tofu fmt -check -recursive infra
+          bash scripts/tofu.sh validate
+
+      - name: Lokale Supabase starten
+        run: pnpm exec supabase start -x realtime,imgproxy,logflare,vector,supavisor,studio,mailpit,edge-runtime
+
+      - name: Release, Umschalten unter Last, Rollback, Drift, Gate-Negativtest
+        run: make e2e
+
+      - name: Diagnose
+        if: failure()
+        run: |
+          docker ps -a
+          for c in everlast-web-blue everlast-web-green everlast-caddy; do
+            echo "── $c"; docker logs --tail 50 "$c" 2>&1 || true
+          done
+          bash scripts/tofu.sh plan -input=false -no-color || true

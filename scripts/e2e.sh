@@ -1,0 +1,133 @@
+#!/usr/bin/env bash
+# Ende-zu-Ende-Nachweis des Release-Prozesses (CI-Job e2e, lokal: make e2e). Setzt den lokalen Stack neu auf.
+#   1. Erstes Release (blau)
+#   2. Zweites Release (grün) unter paralleler Last: 0 fehlgeschlagene Requests, genau ein Farbwechsel,
+#      blau unangetastet
+#   3. Rollback unter Last: 0 Fehler, zurück auf blau
+#   4. Drift: Container am IaC vorbei gelöscht → plan erkennt es → apply behebt es
+#   5. Gate-Negativtest: falsche Konfiguration scheitert am Health-Gate, aktive Farbe bleibt, Stand wiederhergestellt
+#   6. Vorprüfung: Stand passt nicht zum Stack (abgebrochenes Release) → Release bricht ab, nichts geändert
+#   7. Schutzprüfung: Plan, der die aktive Farbe ändern würde, wird abgelehnt
+# Beide Releases nutzen dasselbe Image (CI kennt nur einen Commit) – geprüft wird der Mechanismus.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source scripts/release-lib.sh
+
+tofu_plan_exit() { local rc=0; bash scripts/tofu.sh plan -input=false -detailed-exitcode "$@" >/dev/null || rc=$?; echo "$rc"; }
+idempotent() { [ "$(tofu_plan_exit)" = 0 ] || fehler "Plan nach $1 nicht leer – IaC und Wirklichkeit weichen ab"; }
+container_id() { docker inspect -f '{{.Id}}' "everlast-web-$1"; }
+
+# Last gegen notebook.localhost: mehrere parallele Schleifen, damit beim Umschalten ständig Requests in Arbeit
+# sind (ein abgebrochener laufender Request fiele auf). Jede Antwort wird mit Farbe und Status protokolliert.
+LAST_SCHLEIFEN=4
+LAST_DIR=$(mktemp -d); LAST_PIDS=()
+trap 'touch "$LAST_DIR/stop"; wait "${LAST_PIDS[@]}" 2>/dev/null; rm -rf "$LAST_DIR"' EXIT
+last_start() {
+  rm -f "$LAST_DIR"/*; LAST_PIDS=()
+  for i in $(seq 1 "$LAST_SCHLEIFEN"); do
+    ( while [ ! -e "$LAST_DIR/stop" ]; do
+        antwort=$(curl_lokal -s --max-time 5 -w ' %{http_code}' http://notebook.localhost/api/health || true)
+        echo "$(jq -r '.color // "-"' <<<"${antwort% *}" 2>/dev/null || echo -) ${antwort##* }"
+      done ) >"$LAST_DIR/schleife-$i.log" &
+    LAST_PIDS+=($!)
+  done
+  # Ein langsamer Request (Upload über ~60 s) überspannt beim Rollback den Umschaltmoment: Er muss vollständig
+  # beantwortet werden, obwohl Caddy mitten darin die Konfiguration wechselt. Antwort: 303 (Login ohne gültige
+  # Daten). Die Endzeit belegt, dass er nach dem Umschalten noch länger als grace_period (10 s) offen war.
+  ( head -c 61440 /dev/zero | tr '\0' a \
+      | curl_lokal -s -o /dev/null -w '%{http_code}' --max-time 120 --limit-rate 1k --data-binary @- \
+          -H 'Content-Type: application/x-www-form-urlencoded' http://notebook.localhost/auth/login \
+      >"$LAST_DIR/langsam.code" || true
+    date +%s.%N >"$LAST_DIR/langsam.ende" ) &
+  LAST_PIDS+=($!)
+  sleep 2
+}
+# $1 = Farbe vorher, $2 = Farbe nachher. Jede Schleife muss genau einen Wechsel sehen, keine einzige Fehlantwort.
+# $3 (optional) = Zeitpunkt nach dem Umschalten: Der langsame Request muss mehr als grace_period + 2 s danach
+# geendet haben – sonst sagt er nichts darüber, ob Caddy offene Requests nach grace_period abbricht.
+last_pruefen() {
+  sleep 3; touch "$LAST_DIR/stop"; wait "${LAST_PIDS[@]}"; LAST_PIDS=()
+  local gesamt fehlerhaft log folge
+  gesamt=$(cat "$LAST_DIR"/schleife-*.log | wc -l)
+  fehlerhaft=$(cat "$LAST_DIR"/schleife-*.log | grep -cv ' 200$' || true)
+  echo "   $gesamt Requests in $LAST_SCHLEIFEN parallelen Schleifen, $fehlerhaft fehlgeschlagen"
+  [ "$gesamt" -ge 200 ] || fehler "zu wenige Requests ($gesamt) für eine Aussage"
+  [ "$fehlerhaft" -eq 0 ] || { cat "$LAST_DIR"/schleife-*.log | grep -v ' 200$' | sort | uniq -c >&2
+    fehler "fehlgeschlagene Requests beim Umschalten"; }
+  [ "$(cat "$LAST_DIR/langsam.code")" = 303 ] \
+    || fehler "langsamer Request beim Umschalten abgebrochen (Status $(cat "$LAST_DIR/langsam.code"))"
+  if [ -n "${3:-}" ]; then
+    local abstand
+    abstand=$(awk -v ende="$(cat "$LAST_DIR/langsam.ende")" -v um="$3" 'BEGIN { printf "%.1f", ende - um }')
+    echo "   langsamer Request endete $abstand s nach dem Umschalten"
+    awk -v a="$abstand" 'BEGIN { exit !(a > 12) }' \
+      || fehler "langsamer Request endete zu früh nach dem Umschalten ($abstand s ≤ 12 s) – Nachweis ohne Aussage"
+  fi
+  for log in "$LAST_DIR"/schleife-*.log; do
+    folge=$(awk '{print $1}' "$log" | uniq | paste -sd' ')
+    [ "$folge" = "$1 $2" ] || fehler "erwartet genau einen Wechsel $1 → $2, gesehen: $folge ($(basename "$log"))"
+  done
+}
+
+schritt "Ausgangslage: Stack leer"
+bash scripts/tofu.sh destroy -input=false -auto-approve >/dev/null
+rm -f "$STAND"
+
+schritt "1. Erstes Release"
+bash scripts/release.sh
+farbe_pruefen blue
+idempotent "erstem Release"
+
+schritt "2. Zweites Release unter Last"
+blau_vorher=$(container_id blue)
+last_start
+bash scripts/release.sh
+last_pruefen blue green
+[ "$(container_id blue)" = "$blau_vorher" ] || fehler "Release hat die aktive Farbe (blau) ersetzt"
+idempotent "zweitem Release"
+
+schritt "3. Rollback unter Last"
+last_start
+bash scripts/rollback.sh
+last_pruefen green blue "$(date +%s.%N)"
+idempotent "Rollback"
+
+schritt "4. Drift: Preview-Container am IaC vorbei gelöscht"
+docker rm -f everlast-web-green >/dev/null
+[ "$(tofu_plan_exit)" = 2 ] || fehler "Drift nicht erkannt"
+bash scripts/tofu.sh plan -input=false -no-color | grep -q 'Plan: 1 to add, 0 to change, 0 to destroy' \
+  || fehler "Plan sollte genau den gelöschten Container neu anlegen"
+bash scripts/tofu.sh apply -input=false -auto-approve >/dev/null
+idempotent "Drift-Behebung"
+curl_lokal -fsS --max-time 5 http://preview.notebook.localhost/api/health >/dev/null || fehler "Preview nach Drift-Behebung nicht gesund"
+farbe_pruefen blue
+
+schritt "5. Gate-Negativtest: falscher Supabase-Schlüssel"
+stand_vorher=$(stand_lesen)
+rc=0; RELEASE_EXTRA_ENV="SUPABASE_PUBLISHABLE_KEY=falsch" bash scripts/release.sh || rc=$?
+[ "$rc" = 3 ] || fehler "Release hätte am Health-Gate (Exit 3) scheitern müssen, Exit war $rc"
+farbe_pruefen blue
+[ "$(stand_lesen)" = "$stand_vorher" ] || fehler "Release-Stand nach gescheitertem Release nicht wiederhergestellt"
+idempotent "gescheitertem Release"
+curl_lokal -fsS --max-time 5 http://preview.notebook.localhost/api/health >/dev/null || fehler "Rollback-Ziel nach gescheitertem Release nicht gesund"
+
+schritt "6. Vorprüfung: Stand passt nicht zum Stack (wie nach abgebrochenem Release)"
+stand_vorher=$(stand_lesen); blau_vorher=$(container_id blue)
+stand_schreiben "$(jq '.active_color = .preview_color | .preview_color = "blue"' <<<"$stand_vorher")"
+rc=0; bash scripts/release.sh 2>"$LAST_DIR/vorpruefung.err" || rc=$?
+stand_schreiben "$stand_vorher"
+[ "$rc" = 6 ] && grep -q 'Stack weicht vom Release-Stand ab' "$LAST_DIR/vorpruefung.err" \
+  || { cat "$LAST_DIR/vorpruefung.err" >&2; fehler "Release hätte an der Vorprüfung (Exit 6) scheitern müssen, Exit war $rc"; }
+[ "$(container_id blue)" = "$blau_vorher" ] || fehler "Vorprüfung: aktive Farbe wurde ersetzt"
+farbe_pruefen blue
+idempotent "Vorprüfung"
+
+schritt "7. Schutzprüfung: Plan, der die aktive Farbe ändern würde, wird abgelehnt"
+stand_schreiben "$(jq '.colors.blue.env.SCHUTZTEST = "1"' <<<"$stand_vorher")"
+rc=0; anwenden blue 2>/dev/null || rc=$?
+stand_schreiben "$stand_vorher"
+[ "$rc" = 11 ] || fehler "Schutzprüfung hätte den Plan ablehnen müssen (Code 11), Code war $rc"
+[ "$(container_id blue)" = "$blau_vorher" ] || fehler "Schutzprüfung: aktive Farbe wurde ersetzt"
+idempotent "Schutzprüfung"
+
+echo "ok – Release, Umschalten ohne Fehler, Rollback, Drift, Gate-Negativtest, Vor- und Schutzprüfung nachgewiesen"

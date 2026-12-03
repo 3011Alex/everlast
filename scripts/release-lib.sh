@@ -1,0 +1,80 @@
+# Gemeinsame Funktionen für release.sh, rollback.sh, smoke.sh und e2e.sh (wird per source eingebunden).
+
+LIVE=infra/live/local
+STAND="$LIVE/release.auto.tfvars.json" # gitignored; damit `make up` den Release-Stand nicht zurückdreht
+# Caddy lauscht auf 127.0.0.1:8080 (nicht 80: kein Konflikt mit lokalen Webservern wie IIS unter Windows)
+HTTP_PORT=8080
+
+schritt() { echo "── $*"; }
+fehler() { echo "FEHLER: $1" >&2; exit "${2:-1}"; }
+
+# curl auf *.localhost über 127.0.0.1 – unabhängig davon, ob das System *.localhost auflöst
+curl_lokal() { curl --connect-to "::127.0.0.1:$HTTP_PORT" "$@"; }
+
+stand_lesen() { if [ -f "$STAND" ]; then cat "$STAND"; else echo '{"colors": {}}'; fi; }
+# Atomar schreiben: erst Temp-Datei (gitignoriertes .runtime, selbes Dateisystem), dann umbenennen – ein Abbruch
+# hinterlässt nie einen leeren oder kaputten Stand. Alles außer einem JSON-Objekt wird abgewiesen.
+stand_schreiben() {
+  [ "$(jq -r type <<<"$1" 2>/dev/null)" = object ] || { echo "FEHLER: ungültiger Release-Stand" >&2; return 1; }
+  mkdir -p -m 700 "$LIVE/.runtime"
+  jq . <<<"$1" >"$LIVE/.runtime/stand.tmp" && mv "$LIVE/.runtime/stand.tmp" "$STAND"
+}
+
+# Umgebung der App: interne Supabase-URL (Docker-Netz der lokalen Supabase) und öffentlicher Schlüssel
+app_env() {
+  eval "$(bash scripts/supabase-env.sh)"
+  jq -n --arg key "$SUPABASE_PUBLISHABLE_KEY" --arg sha "$1" \
+    '{SUPABASE_URL: "http://supabase_kong_everlast:8000", SUPABASE_PUBLISHABLE_KEY: $key, APP_VERSION: $sha}'
+}
+
+# Plan erstellen, prüfen, anwenden. $1 = Farbe, deren Container unverändert bleiben MUSS – oder „alle“.
+# So fasst ein Release nie versehentlich die aktive Farbe an (z. B. durch Provider-Diffs oder globale Werte).
+# Caddy und das Netz dürfen nur neu entstehen (erster Start), nie ersetzt oder gelöscht werden – das wäre ein
+# Ausfall; solche Änderungen gehören in ein bewusstes `make up`.
+# Rückgabe: 0 ok, 10 Plan fehlgeschlagen, 11 Plan verletzt den Schutz, 12 apply fehlgeschlagen (z. B. Health)
+anwenden() {
+  local geschuetzt="$1" plan=.runtime/release.tfplan
+  bash scripts/tofu.sh plan -input=false -out="$plan" >/dev/null || return 10
+  if ! bash scripts/tofu.sh show -json "$plan" | jq -e --arg g "$geschuetzt" '
+      [.resource_changes[]
+       | select(
+           (.type == "docker_container" and .name == "web" and ($g == "alle" or .index == $g)
+             and .change.actions != ["no-op"])
+           or ((.address | endswith("docker_container.caddy") or endswith("docker_network.stack"))
+             and (.change.actions | index("delete"))))
+      ] | length == 0' >/dev/null; then
+    echo "FEHLER: Plan würde laufende Container ändern (geschützt: ${geschuetzt:-keine}, Caddy, Netz) – abgebrochen" >&2
+    bash scripts/tofu.sh show "$plan" >&2 || true
+    return 11
+  fi
+  bash scripts/tofu.sh apply -input=false "$plan" >/dev/null || return 12
+}
+
+# Vorprüfung vor Release und Rollback: Der Stack muss genau dem Release-Stand entsprechen (Plan leer). Sonst
+# wiese der Stand evtl. die falsche Farbe als aktiv aus (z. B. nach einem abgebrochenen Release), oder Code-
+# Änderungen an Modul/Caddy bzw. Drift würden mit dem Release ungeprüft die aktive Route ändern.
+stack_unveraendert() {
+  local rc=0
+  bash scripts/tofu.sh plan -input=false -detailed-exitcode >/dev/null || rc=$?
+  [ "$rc" = 0 ] || fehler "Stack weicht vom Release-Stand ab (Plan-Code $rc: Drift, geänderter Modul-/Caddy-Code oder abgebrochenes Release) – nichts geändert; siehe docs/runbooks/drift.md" 6
+}
+
+# Früheren Stand wiederherstellen – ebenfalls über die Schutzprüfung, nie per blindem apply.
+# $1 = Stand, $2 = geschützte Farbe (wie bei anwenden), $3 = Code des gescheiterten anwenden: Bei 10/11 wurde nichts
+# angewendet, dann genügt es, den Stand zurückzuschreiben.
+zurueck_zu() {
+  echo "→ stelle vorherigen Stand wieder her" >&2
+  stand_schreiben "$1"
+  case "${3:-}" in 10 | 11) return 0 ;; esac
+  anwenden "$2" || echo "WARNUNG: Wiederherstellung nicht angewendet (Code $?) – Stand ist zurückgeschrieben, Container prüfen (docs/runbooks/drift.md)" >&2
+}
+
+# Health-Status eines Farb-Containers laut Docker (healthy, unhealthy, starting, fehlt)
+gesundheit() { docker inspect -f '{{.State.Health.Status}}' "everlast-web-$1" 2>/dev/null || echo fehlt; }
+
+# Prüft, dass notebook.localhost von der erwarteten Farbe beantwortet wird
+farbe_pruefen() {
+  local antwort
+  antwort=$(curl_lokal -fsS --max-time 5 http://notebook.localhost/api/health) || fehler "notebook.localhost antwortet nicht"
+  [ "$(jq -r .color <<<"$antwort")" = "$1" ] || fehler "notebook.localhost liefert $(jq -r .color <<<"$antwort") statt $1"
+}

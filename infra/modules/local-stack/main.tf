@@ -1,0 +1,127 @@
+# Lokaler Stack: Web-App in zwei Farben (Blue/Green) hinter Caddy. Supabase läuft separat (supabase start);
+# die App hängt zusätzlich in dessen Docker-Netz und erreicht die API intern über Kong.
+
+data "docker_network" "supabase" {
+  name = var.supabase_network
+}
+
+resource "docker_network" "stack" {
+  name = "everlast"
+}
+
+# ── Web-App je Farbe ──────────────────────────────────────────────────────────────────────────────
+# Image als Tag (kein docker_image-Resource): Images baut bzw. holt release.sh; beide Farben dürfen dasselbe
+# Image nutzen, ohne dass ein destroy es der anderen wegnimmt. Healthcheck und Nutzer kommen aus dem Image.
+resource "docker_container" "web" {
+  for_each = var.colors
+
+  name    = "everlast-web-${each.key}"
+  image   = each.value.image
+  env     = [for k, v in merge(each.value.env, { APP_COLOR = each.key }) : "${k}=${v}"]
+  restart = "unless-stopped"
+
+  # apply wartet, bis der Healthcheck grün ist – sonst Fehler (Gate 1 im Release)
+  wait         = true
+  wait_timeout = 90
+
+  networks_advanced {
+    name    = docker_network.stack.id
+    aliases = ["everlast-web-${each.key}"]
+  }
+  networks_advanced {
+    name = data.docker_network.supabase.id
+  }
+
+  # Härtung: nur lesbares Dateisystem, keine Capabilities, keine Rechteausweitung, Grenzen, rotierende Logs
+  read_only     = true
+  security_opts = ["no-new-privileges:true"]
+  capabilities {
+    drop = ["ALL"]
+  }
+  tmpfs = {
+    "/tmp"                      = "rw,noexec,nosuid,size=64m"
+    "/app/apps/web/.next/cache" = "rw,noexec,nosuid,size=64m"
+  }
+  memory      = 512
+  memory_swap = 512 # = memory: kein Swap (sonst meldet Docker 2× memory zurück → Dauer-Diff)
+  log_driver  = "json-file"
+  log_opts = {
+    max-size = "10m"
+    max-file = "3"
+  }
+}
+
+# ── Caddy ─────────────────────────────────────────────────────────────────────────────────────────
+resource "local_file" "caddyfile" {
+  filename             = "${var.runtime_dir}/caddy/Caddyfile"
+  file_permission      = "0644"
+  directory_permission = "0755"
+  content = templatefile("${path.module}/Caddyfile.tftpl", {
+    active  = var.active_color
+    preview = var.preview_color
+  })
+
+  lifecycle {
+    precondition {
+      condition = alltrue([
+        for c in [var.active_color, var.preview_color] : c == null || contains(keys(var.colors), coalesce(c, "-"))
+      ])
+      error_message = "active_color und preview_color müssen auf laufende Farben zeigen (oder null sein)."
+    }
+  }
+}
+
+# Der Container hängt nicht von Releases ab und wird beim Umschalten nie ersetzt; nur seine Konfiguration
+# (Verzeichnis-Mount) ändert sich und wird per Reload übernommen.
+resource "docker_container" "caddy" {
+  name    = "everlast-caddy"
+  image   = var.caddy_image
+  restart = "unless-stopped"
+  user    = "65534:65534" # nobody; Docker erlaubt Containern Ports < 1024 ohne Capability
+
+  ports {
+    internal = 80
+    external = var.http_port
+    ip       = "127.0.0.1"
+  }
+  volumes {
+    host_path      = abspath(dirname(local_file.caddyfile.filename))
+    container_path = "/etc/caddy"
+    read_only      = true
+  }
+  networks_advanced {
+    name = docker_network.stack.id
+  }
+
+  read_only     = true
+  security_opts = ["no-new-privileges:true"]
+  capabilities {
+    drop = ["ALL"]
+  }
+  tmpfs = {
+    "/data"   = "rw,noexec,nosuid,size=16m"
+    "/config" = "rw,noexec,nosuid,size=16m"
+  }
+  memory      = 128
+  memory_swap = 128
+  log_driver  = "json-file"
+  log_opts = {
+    max-size = "10m"
+    max-file = "3"
+  }
+}
+
+# Neue Konfiguration ohne Neustart übernehmen (Admin-API nur im Container erreichbar)
+resource "terraform_data" "caddy_reload" {
+  triggers_replace = [sha256(local_file.caddyfile.content), docker_container.caddy.id]
+
+  provisioner "local-exec" {
+    command = <<-EOT
+      for i in $(seq 1 15); do
+        docker exec everlast-caddy caddy reload --config /etc/caddy/Caddyfile && exit 0
+        sleep 1
+      done
+      exit 1
+    EOT
+  }
+}
