@@ -1,0 +1,49 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  MISE_VERSION: "2026.12.2"
+
+jobs:
+  db:
+    name: Datenbank (RLS, Parität, Migrationen)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # für den Vergleich mit main
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: node pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: Migrationen nur ergänzt, nie geändert
+        if: github.event_name == 'pull_request'
+        run: bash scripts/migrations-append-only.sh "origin/${GITHUB_BASE_REF}"
+
+      - name: Migrationen linten (squawk)
+        run: make lint-migrations
+
+      - name: Lokale Supabase starten (wendet alle Migrationen an)
+        run: pnpm exec supabase start -x realtime,imgproxy,logflare,vector,supavisor,studio,mailpit,edge-runtime
+
+      - name: Supabase-Linter (Sicherheits- und Performance-Hinweise)
+        run: pnpm exec supabase db lint --level warning --fail-on warning
+
+      - name: pgTAP, RLS mit echten Tokens, Parität inkl. Selbsttest
+        run: make test-db

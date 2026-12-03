@@ -24,6 +24,7 @@ mise trust && mise install   # alle Werkzeuge in fester Version
 pnpm install
 make doctor                  # prüft Voraussetzungen
 make scan                    # dieselben Sicherheits-Scans wie in CI
+make db-up && make test-db   # lokale Supabase, RLS-Tests, Migrations-Parität
 ```
 
 ## Roadmap
@@ -31,7 +32,7 @@ make scan                    # dieselben Sicherheits-Scans wie in CI
 | Etappe | Inhalt | Stand |
 |---|---|---|
 | 1 | Repo-Grundlagen, Security-Scans (Gitleaks, Trivy, zizmor), Dependabot | ✅ |
-| 2 | Datenbank, RLS, Token-Tests, Migrations-Parität | offen |
+| 2 | Datenbank, RLS, Token-Tests, Migrations-Parität | ✅ |
 | 3 | Lokaler Stack mit OpenTofu, Blue/Green, Release-Gates | offen |
 | 4 | App: Upload, Ingestion, Chat mit Zitaten | offen |
 | 5 | Release-Pipeline: SBOM, Signatur, GHCR | offen |

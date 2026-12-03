@@ -10,6 +10,7 @@
     "supabase": "supabase"
   },
   "devDependencies": {
+    "squawk-cli": "2.74.0",
     "supabase": "3.5.0"
   }
 }

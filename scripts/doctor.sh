@@ -9,7 +9,7 @@ warn() { printf '  \033[33m!\033[0m %s\n' "$1"; }
 fail() { printf '  \033[31m✗\033[0m %s\n' "$1"; fehler=1; }
 
 echo "Werkzeuge"
-for t in git docker mise make jq; do
+for t in git docker mise make jq psql; do
   if command -v "$t" >/dev/null; then ok "$t"; else fail "$t fehlt"; fi
 done
 if command -v mise >/dev/null; then
