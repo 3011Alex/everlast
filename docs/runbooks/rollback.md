@@ -1,0 +1,34 @@
+# Runbook: Rollback
+
+**Wann:** Nach einem Release verhält sich die neue Version falsch (Fehler, Monitoring, Nutzerberichte).
+
+## Ablauf
+
+```bash
+make rollback           # = scripts/rollback.sh
+```
+
+- Schaltet `notebook.localhost` auf die vorherige Farbe zurück – sie läuft seit dem Release unverändert als Preview.
+- Nur wenn diese Farbe „healthy“ ist und der Stack dem Release-Stand entspricht (Plan leer, siehe
+  [drift.md](drift.md)); sonst Abbruch ohne Änderung.
+- Dauer: Sekunden (nur Caddy-Reload, kein Container-Neustart); laufende Requests werden zu Ende bedient.
+- Die fehlerhafte Version bleibt als Preview erreichbar – zum Untersuchen.
+- Antwortet danach nicht die Ziel-Farbe, nimmt das Skript den Rollback selbst zurück (Exit 1).
+
+## Was ein Rollback NICHT tut
+
+- **Datenbank:** Migrationen bleiben angewendet. Weil Releases Expand/Contract folgen ([release.md](release.md)),
+  läuft die alte Version mit dem neuen Schema. Ist eine Migration selbst das Problem: Forward-Fix.
+- **Daten:** Was die neue Version geschrieben hat, bleibt.
+
+## Prüfen
+
+```bash
+curl --connect-to ::127.0.0.1:8080 -s http://notebook.localhost/api/health   # color = vorherige Farbe
+make smoke
+```
+
+## Danach
+
+- Ursache beheben, neues Release (`make release`) – es landet wieder in der inaktiven Farbe.
+- Kein Rollback-Ziel (es lief nur eine Farbe)? Letzten guten Commit auschecken und `make release`.

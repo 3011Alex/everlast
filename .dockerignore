@@ -1,0 +1,12 @@
+# Whitelist: nur was das Image wirklich braucht, kommt in den Build-Kontext (keine Secrets, kein .git, keine Builds)
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!apps/web/
+**/.env*
+**/*.pem
+**/*.key
+apps/web/node_modules/
+apps/web/.next/
+apps/web/Dockerfile

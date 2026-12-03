@@ -4,7 +4,7 @@ SHELL := /usr/bin/env bash
 # Dienste der lokalen Supabase, die das Projekt nicht braucht (weniger Ressourcen, weniger Angriffsfläche)
 SUPABASE_EXCLUDE := realtime,imgproxy,logflare,vector,supavisor
 
-.PHONY: help doctor scan db-up db-down db-reset test-db lint-migrations
+.PHONY: help doctor scan db-up db-down db-reset test-db lint-migrations up down release rollback smoke e2e
 
 help: ## Diese Übersicht
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*## "}{printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
@@ -34,3 +34,22 @@ test-db: ## DB-Invarianten (pgTAP), RLS mit echten Tokens, Migrations-Parität i
 
 lint-migrations: ## Migrationen auf gefährliche Muster prüfen (Sperren, Datenverlust)
 	pnpm exec squawk supabase/migrations/*.sql
+
+up: ## Lokalen Stack starten (letzter Release-Stand; beim ersten Mal: Release von HEAD) → http://notebook.localhost:8080
+	@if jq -e .active_color infra/live/local/release.auto.tfvars.json >/dev/null 2>&1; then bash scripts/tofu.sh apply -input=false -auto-approve; 	else bash scripts/release.sh; fi
+
+down: ## Lokalen Stack samt Release-Stand entfernen (Supabase läuft weiter: make db-down)
+	bash scripts/tofu.sh destroy -input=false -auto-approve
+	rm -f infra/live/local/release.auto.tfvars.json
+
+release: ## Blue/Green-Release von HEAD (Gates: Health, Smoke; danach Umschalten)
+	bash scripts/release.sh
+
+rollback: ## Zurück auf die vorherige Farbe
+	bash scripts/rollback.sh
+
+smoke: ## Smoke-Test gegen http://notebook.localhost
+	bash scripts/smoke.sh http://notebook.localhost
+
+e2e: ## Release-Prozess Ende-zu-Ende nachweisen (setzt den Stack neu auf)
+	bash scripts/e2e.sh
