@@ -1,10 +1,13 @@
 SHELL := /usr/bin/env bash
 .DEFAULT_GOAL := help
 
-.PHONY: help doctor scan
+# Dienste der lokalen Supabase, die das Projekt nicht braucht (weniger Ressourcen, weniger Angriffsfläche)
+SUPABASE_EXCLUDE := realtime,imgproxy,logflare,vector,supavisor
+
+.PHONY: help doctor scan db-up db-down db-reset test-db lint-migrations
 
 help: ## Diese Übersicht
-	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*## "}{printf "  \033[36m%-10s\033[0m %s\n", $$1, $$2}'
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*## "}{printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
 
 doctor: ## Lokale Voraussetzungen prüfen
 	@bash scripts/doctor.sh
@@ -13,3 +16,21 @@ scan: ## Sicherheits-Scans wie in CI (Secrets, Abhängigkeiten, Fehlkonfiguratio
 	gitleaks git --config .gitleaks.toml --redact .
 	trivy fs --scanners vuln,secret,misconfig --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 .
 	zizmor --offline .
+
+db-up: ## Lokale Supabase starten (wendet alle Migrationen an)
+	pnpm exec supabase start -x $(SUPABASE_EXCLUDE)
+
+db-down: ## Lokale Supabase stoppen
+	pnpm exec supabase stop
+
+db-reset: ## Datenbank verwerfen und aus den Migrationen neu aufbauen
+	pnpm exec supabase db reset
+
+test-db: ## DB-Invarianten (pgTAP), RLS mit echten Tokens, Migrations-Parität inkl. Selbsttest
+	pnpm exec supabase test db
+	eval "$$(bash scripts/supabase-env.sh)" && pnpm --filter @everlast/rls-tests test
+	bash scripts/db-parity.sh
+	bash scripts/db-parity.sh --selbsttest
+
+lint-migrations: ## Migrationen auf gefährliche Muster prüfen (Sperren, Datenverlust)
+	pnpm exec squawk supabase/migrations/*.sql

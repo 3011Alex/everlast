@@ -1,0 +1,6 @@
+# squawk prüft Migrationen auf Muster, die in Produktion Sperren, Ausfälle oder Datenverlust verursachen.
+pg_version = "17.0"
+# Die Supabase-CLI führt jede Migrationsdatei in einer Transaktion aus.
+assume_in_transaction = true
+# IDs sind uuid/bigint; integer nur für kleine Zähler (Seite, Chunk-Nummer).
+excluded_rules = ["prefer-bigint-over-int"]
