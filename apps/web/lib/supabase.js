@@ -3,7 +3,7 @@ import { cookies } from 'next/headers';
 
 // Fester Cookie-Name: Standard wäre ein Name aus dem Hostnamen der Supabase-URL. Server (interne URL) und ein
 // späterer Browser-Client (öffentliche URL) würden sonst verschiedene Cookies lesen.
-const COOKIE_NAME = 'sb-everlast-auth-token';
+export const COOKIE_NAME = 'sb-everlast-auth-token';
 
 // Supabase-Client mit dem Token des angemeldeten Nutzers – RLS entscheidet, was er sieht.
 // Konfiguration kommt zur Laufzeit aus der Umgebung (kein NEXT_PUBLIC_*): ein Image für alle Farben/Umgebungen.

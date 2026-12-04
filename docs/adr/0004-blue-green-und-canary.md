@@ -59,5 +59,5 @@ genug Verkehr da ist, um Fehlerraten pro Version statistisch zu vergleichen – 
 - Sessions überleben das Umschalten (Cookie mit Supabase-Token, unabhängig von der Farbe; `httpOnly`).
 - Lokal hängen die App-Container im ganzen Docker-Netz der Supabase (erreichen also auch Postgres direkt), obwohl
   sie nur die API brauchen. In der Cloud sprechen sie nur die öffentliche API-URL an.
-- Bekannte Einschränkung bis Etappe 4: Die Session wird nicht automatisch erneuert (keine Middleware); nach Ablauf
-  des Tokens (1 h) ist eine neue Anmeldung nötig.
+- Die Session erneuert `apps/web/proxy.js` (Next 16, ehemals Middleware) vor jeder Seite; der Smoke-Test markiert
+  die Session als abgelaufen und prüft, dass das Cookie erneuert wird (Gate 2).
