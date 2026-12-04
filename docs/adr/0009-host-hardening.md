@@ -20,7 +20,7 @@ sobald der Start zu lange dauert oder viele Instanzen kommen. Das Skript bliebe 
   - Standard ist kein SSH. `ssh.socket` und `ssh.service` sind maskiert, der Zugriff läuft über SSM Session Manager.
   - Mit `SSH_ERLAUBT=1` nur Schlüssel, kein root, ufw-Rate-Limit auf Port 22, fail2ban.
 - **Konten:**
-  - root ist gesperrt.
+  - root, `ubuntu` und `ssm-user` haben kein nutzbares Passwort. Damit bleibt auch sudo über die Gruppe `sudo` wirkungslos.
   - Den sudo-Freibrief, den SSM-Agent und cloud-init für `ssm-user` bzw. `ubuntu` anlegen, entfernt das Skript. Die Datei des Agents (`/etc/sudoers.d/ssm-agent-users`) bleibt dabei mit nur einem Kommentar stehen, so beschreibt es die AWS-Doku. Verwaltung läuft über SSM Run Command (als root, jede Ausführung in CloudTrail). Eine Sitzung bleibt ohne root.
 - **Netz:**
   - ufw verweigert eingehend alles.
