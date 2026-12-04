@@ -103,8 +103,9 @@ jobs:
         env:
           ROOT: ${{ inputs.root }}
           AWS_ROLE_ARN: ${{ vars.AWS_APPLY_ROLE_ARN }}
-          TFVARS_MANAGEMENT: ${{ vars.TFVARS_MANAGEMENT }}
-          TFVARS_LOG_ARCHIVE: ${{ vars.TFVARS_LOG_ARCHIVE }}
+          # Secrets, keine Variablen: Das Repo ist öffentlich, Variablen stünden im Klartext im Log
+          TFVARS_MANAGEMENT: ${{ secrets.TFVARS_MANAGEMENT }}
+          TFVARS_LOG_ARCHIVE: ${{ secrets.TFVARS_LOG_ARCHIVE }}
         run: bash scripts/cloud-apply.sh plan
 
   apply:
@@ -128,7 +129,8 @@ jobs:
       - env:
           ROOT: ${{ inputs.root }}
           AWS_ROLE_ARN: ${{ vars.AWS_APPLY_ROLE_ARN }}
-          TFVARS_MANAGEMENT: ${{ vars.TFVARS_MANAGEMENT }}
-          TFVARS_LOG_ARCHIVE: ${{ vars.TFVARS_LOG_ARCHIVE }}
+          # Secrets, keine Variablen: Das Repo ist öffentlich, Variablen stünden im Klartext im Log
+          TFVARS_MANAGEMENT: ${{ secrets.TFVARS_MANAGEMENT }}
+          TFVARS_LOG_ARCHIVE: ${{ secrets.TFVARS_LOG_ARCHIVE }}
           DIGEST: ${{ needs.apply-plan.outputs.digest }}
         run: bash scripts/cloud-apply.sh apply

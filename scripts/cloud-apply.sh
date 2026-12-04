@@ -3,7 +3,9 @@
 # Vorbereitet für echte Konten, in diesem Projekt nie ausgeführt (ADR 0008).
 #   cloud-apply.sh plan    → Plan in die Job-Zusammenfassung, Digest nach $GITHUB_OUTPUT (digest=…)
 #   cloud-apply.sh apply   → plant neu; nur wenn der Plan dem freigegebenen gleicht (DIGEST), wird er angewendet
-# Umgebung: ROOT, AWS_ROLE_ARN, TFVARS_<ROOT> (Inhalt der tfvars, Environment-Variable), im apply-Modus DIGEST.
+# Umgebung: ROOT, AWS_ROLE_ARN, TFVARS_<ROOT> (Inhalt der tfvars, Environment-Secret), im apply-Modus DIGEST.
+# Das Repo ist öffentlich und damit auch Logs und Job-Zusammenfassungen: Werte (Konto-Mails, IDs) erscheinen dort
+# nie – die Zusammenfassung nennt nur Aktion und Adresse jeder Änderung.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 modus="${1:?plan oder apply}"
@@ -14,7 +16,7 @@ dir="infra/live/$ROOT"
 # apply einzeln damit zu tauschen, könnte mitten im Lauf scheitern.
 token=$(curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
   "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" | jq -er .value)
-zugang=$(aws sts assume-role-with-web-identity --role-arn "${AWS_ROLE_ARN:?}" \
+zugang=$(aws sts assume-role-with-web-identity --region eu-central-1 --role-arn "${AWS_ROLE_ARN:?}" \
   --role-session-name "github-$GITHUB_RUN_ID" --web-identity-token "$token" --duration-seconds 3600 \
   --query Credentials --output json)
 AWS_ACCESS_KEY_ID=$(jq -er .AccessKeyId <<<"$zugang")
@@ -24,20 +26,23 @@ echo "::add-mask::$AWS_SECRET_ACCESS_KEY"
 echo "::add-mask::$AWS_SESSION_TOKEN"
 export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
 
-# Werte des Roots aus der Environment-Variable (z. B. TFVARS_LOG_ARCHIVE) – im Repo stehen nur Beispielwerte
+# Werte des Roots aus dem Environment-Secret (z. B. TFVARS_LOG_ARCHIVE) – im Repo stehen nur Beispielwerte
 var="TFVARS_$(tr 'a-z-' 'A-Z_' <<<"$ROOT")"
 printf '%s\n' "${!var:-}" >"$dir/ci.auto.tfvars"
 
 tofu -chdir="$dir" init -input=false -lockfile=readonly >/dev/null
 tofu -chdir="$dir" plan -input=false -out=tfplan >/dev/null
-digest=$(tofu -chdir="$dir" show -json tfplan | jq -Sc .resource_changes | sha256sum | cut -d' ' -f1)
+plan_json=$(tofu -chdir="$dir" show -json tfplan)
+digest=$(jq -Sc .resource_changes <<<"$plan_json" | sha256sum | cut -d' ' -f1)
 
 case "$modus" in
   plan)
     {
       echo "### Plan für \`infra/live/$ROOT\` – vor der Freigabe des Apply-Jobs prüfen"
+      echo 'Nur Aktionen und Adressen; Werte zeigt `tofu plan` lokal mit derselben Rolle.'
       echo '```'
-      tofu -chdir="$dir" show -no-color tfplan
+      jq -r '.resource_changes[] | select(.change.actions != ["no-op"])
+        | "\(.change.actions | join("+"))\t\(.address)"' <<<"$plan_json"
       echo '```'
       echo "Digest: \`$digest\`"
     } >>"$GITHUB_STEP_SUMMARY"
