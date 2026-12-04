@@ -97,7 +97,7 @@ fi
 erwarte "$(anfrage "$basis/notebooks/$notebook_id")" "200 " "Notebook mit Verlauf"
 grep -q 'data-rolle="assistant"' "$tmp/body" || fehler "Smoke: Antwort nicht im Verlauf gespeichert"
 
-erwarte "$(anfrage -X POST "$basis/quellen/$quelle_id/loeschen")" "303 $basis/notebooks/$notebook_id" "Quelle löschen"
+erwarte "$(anfrage -X POST "$basis/quellen/$quelle_id/loeschen")" "303 $basis/notebooks/$notebook_id?ansicht=quellen" "Quelle löschen"
 objekte=$(curl -fsS -H @"$tmp/admin" -H 'Content-Type: application/json' -d "{\"prefix\": \"$nutzer_id/\"}" \
   "$SUPABASE_URL/storage/v1/object/list/sources" | jq length)
 [ "$objekte" = 0 ] || fehler "Smoke: Datei nach dem Löschen der Quelle noch im Storage"

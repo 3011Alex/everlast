@@ -1,14 +1,18 @@
 export default async function Login({ searchParams }) {
   const { fehler } = await searchParams;
   return (
-    <main>
+    <main className="anmelden">
+      <p className="marke">everlast</p>
       <h1>Anmelden</h1>
-      {fehler && <p role="alert">E-Mail oder Passwort falsch.</p>}
+      {fehler && <p className="meldung" role="alert">E-Mail oder Passwort falsch.</p>}
       <form method="post" action="/auth/login">
-        <input name="email" type="email" aria-label="E-Mail" placeholder="E-Mail" autoComplete="email" required />
-        <input name="password" type="password" aria-label="Passwort" placeholder="Passwort"
-          autoComplete="current-password" required />
-        <button>Anmelden</button>
+        <label>E-Mail
+          <input name="email" type="email" autoComplete="email" required />
+        </label>
+        <label>Passwort
+          <input name="password" type="password" autoComplete="current-password" required />
+        </label>
+        <button className="knopf">Anmelden</button>
       </form>
     </main>
   );

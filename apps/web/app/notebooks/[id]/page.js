@@ -1,5 +1,7 @@
 import { notFound, redirect } from 'next/navigation';
 import { supabase, UUID } from '../../../lib/supabase.js';
+import Kopf from '../../kopf.js';
+import Ansicht from './ansicht.js';
 import Chat from './chat.js';
 
 export const dynamic = 'force-dynamic';
@@ -12,10 +14,12 @@ const FEHLER = {
   fehler: 'Das hat nicht geklappt. Bitte erneut versuchen.',
 };
 
-// Vorläufige Oberfläche (Etappe 4b); Gestaltung folgt in Etappe 4d
+// pending ohne Prüfsumme wurde nie eingereiht: Upload abgebrochen, wartet nicht wirklich
+const statusText = (q) => (q.status === 'pending' && !q.content_sha256 ? 'Upload abgebrochen' : STATUS[q.status]);
+
 export default async function Notebook({ params, searchParams }) {
   const { id } = await params;
-  const { fehler, loeschen } = await searchParams;
+  const { fehler, loeschen, ansicht } = await searchParams;
   if (!UUID.test(id)) notFound();
   const sb = await supabase();
   const { data: { user } } = await sb.auth.getUser();
@@ -41,54 +45,103 @@ export default async function Notebook({ params, searchParams }) {
     .limit(100);
   const nachrichten = (neueste ?? []).reverse();
 
-  return (
-    <main>
-      {/* Fortschritt der Verarbeitung: solange etwas läuft, alle 3 s neu laden */}
-      {laeuft && !loeschen && <meta httpEquiv="refresh" content="3" />}
-      <p><a href="/">← Alle Notebooks</a></p>
-      <h1>{notebook.title}</h1>
-      {fehler && <p role="alert">{FEHLER[fehler] ?? FEHLER.fehler}</p>}
-      {error && <p role="alert">Quellen konnten nicht geladen werden.</p>}
-      <h2>Quellen</h2>
-      <form method="post" action={`/notebooks/${id}/quellen`} encType="multipart/form-data">
-        <input type="file" name="datei" aria-label="Datei" required
-          accept=".pdf,.txt,.md,application/pdf,text/plain,text/markdown" />
-        <button>Hochladen</button>
-      </form>
-      <ul>
-        {quellen.map((q) => (
-          <li key={q.id} data-status={q.status}>
-            {q.title} – {STATUS[q.status]}{q.error ? ` (${q.error})` : ''}
-            {q.status === 'failed' && (
-              <form method="post" action={`/quellen/${q.id}/erneut`}><button>Erneut versuchen</button></form>
-            )}
-            <form method="post" action={`/quellen/${q.id}/loeschen`}><button>Löschen</button></form>
-          </li>
-        ))}
-      </ul>
-      <h2>Chat</h2>
+  // Handy-Ansicht: Lösch-Dialog und Fehler (Hochladen, Löschen, Erneut) gehören zu den Quellen; sonst die gewählte,
+  // sonst wo gerade etwas zu tun ist
+  const start = loeschen || fehler ? 'quellen'
+    : ['quellen', 'chat'].includes(ansicht) ? ansicht
+      : laeuft || quellen.length === 0 ? 'quellen' : 'chat';
+
+  const chatBereit = !laeuft && quellen.some((q) => q.status === 'ready');
+  // Gespeicherter Verlauf; mit Chat steht die laufende Frage im selben Scrollbereich darunter
+  const verlauf = (
+    <>
+      {nachrichten.length === 0 && <p className="leer">Noch keine Fragen. Die Antworten stützen sich nur auf die Quellen dieses Notebooks.</p>}
       {/* Antworten als reiner Text: React escapt, kein Markdown – eine Quelle kann nichts einbetten */}
-      {nachrichten.map((n) => (
-        <div key={n.id} data-rolle={n.role}>
-          <p style={{ whiteSpace: 'pre-wrap' }}><strong>{n.role === 'user' ? 'Du' : 'Antwort'}:</strong> {n.content}</p>
-          {n.citations.length > 0 && (
-            <ul data-zitate>
-              {n.citations.map((z) => (
-                <li key={z.n}>[{z.n}] {z.titel}{z.page ? `, S. ${z.page}` : ''}</li>
+      {nachrichten.map((n) => (n.role === 'user'
+        ? <p key={n.id} className="blase frage" data-rolle={n.role}>{n.content}</p>
+        : (
+          <div key={n.id} className="blase antwort" data-rolle={n.role}>
+            <p>{n.content}</p>
+            {n.citations.length > 0 && (
+              <ol className="zitate" data-zitate>
+                {n.citations.map((z) => (
+                  <li key={z.n}><b>[{z.n}]</b> {z.titel}{z.page ? `, S. ${z.page}` : ''}</li>
+                ))}
+              </ol>
+            )}
+          </div>
+        )))}
+    </>
+  );
+
+  return (
+    <>
+      <Kopf email={user.email} titel={notebook.title} />
+      <main className="inhalt">
+        {/* Fortschritt der Verarbeitung: solange etwas läuft, alle 3 s neu laden */}
+        {laeuft && !loeschen && <meta httpEquiv="refresh" content="3" />}
+        <h1>{notebook.title}</h1>
+        {fehler && <p className="meldung" role="alert">{FEHLER[fehler] ?? FEHLER.fehler}</p>}
+        {error && <p className="meldung" role="alert">Quellen konnten nicht geladen werden.</p>}
+        <Ansicht start={start} anzahlQuellen={quellen.length}>
+          <section className="panel panel-quellen" aria-labelledby="quellen-titel">
+            <h2 id="quellen-titel" className="panel-titel">Quellen · {quellen.length}</h2>
+            <form className="hochladen" method="post" action={`/notebooks/${id}/quellen`} encType="multipart/form-data">
+              <label htmlFor="datei">PDF, Text oder Markdown, bis 20 MB</label>
+              <input id="datei" type="file" name="datei" required
+                accept=".pdf,.txt,.md,application/pdf,text/plain,text/markdown" />
+              <button className="knopf">Hochladen</button>
+            </form>
+            {quellen.length === 0 && <p className="leer">Noch keine Quellen. Lade eine Datei hoch, dann kannst du Fragen stellen.</p>}
+            <ul className="quellen">
+              {/* data-status genau einmal je Quelle: smoke.sh und last-ingest.sh zählen es */}
+              {quellen.map((q) => (
+                <li key={q.id} data-status={q.status}>
+                  <div className="quelle-kopf">
+                    <strong>{q.title}</strong>
+                    <span className="pill">{statusText(q)}</span>
+                  </div>
+                  {q.error && <p className="quelle-fehler">{q.error}</p>}
+                  <div className="quelle-aktionen">
+                    {q.status === 'failed' && (
+                      <form method="post" action={`/quellen/${q.id}/erneut`}>
+                        <button className="knopf-text akzent" aria-label={`${q.title} erneut versuchen`}>Erneut versuchen</button>
+                      </form>
+                    )}
+                    <form method="post" action={`/quellen/${q.id}/loeschen`}>
+                      <button className="knopf-text" aria-label={`${q.title} löschen`}>Löschen</button>
+                    </form>
+                  </div>
+                </li>
               ))}
             </ul>
-          )}
-        </div>
-      ))}
-      {/* Der Meta-Refresh oben würde einen laufenden Chat abbrechen – deshalb erst nach der Verarbeitung */}
-      {laeuft ? <p>Quellen werden verarbeitet – der Chat ist gleich verfügbar.</p> : <Chat notebookId={id} />}
-      {/* Bestätigung ohne JavaScript: Der Knopf erscheint erst nach dem Aufklappen. Während der Verarbeitung klappte
-          der Meta-Refresh das Feld alle 3 s wieder zu – dort führt ein Link auf dieselbe Seite ohne Refresh */}
-      {laeuft && !loeschen ? <p><a href={`/notebooks/${id}?loeschen=1`}>Notebook löschen …</a></p> : <details open={Boolean(loeschen)}>
-        <summary>Notebook löschen</summary>
-        <p>Löscht das Notebook mit allen Quellen, Dateien und dem Chat-Verlauf. Das lässt sich nicht rückgängig machen.</p>
-        <form method="post" action={`/notebooks/${id}/loeschen`}><button>Endgültig löschen</button></form>
-      </details>}
-    </main>
+            {/* Bestätigung ohne JavaScript: Der Knopf erscheint erst nach dem Aufklappen. Während der Verarbeitung klappte
+                der Meta-Refresh das Feld alle 3 s wieder zu – dort führt ein Link auf dieselbe Seite ohne Refresh */}
+            {laeuft && !loeschen
+              ? <p className="gefahrenzone"><a href={`/notebooks/${id}?loeschen=1`}>Notebook löschen …</a></p>
+              : (
+                <details className="gefahrenzone" open={Boolean(loeschen)}>
+                  <summary>Notebook löschen</summary>
+                  <p>Löscht das Notebook mit allen Quellen, Dateien und dem Chat-Verlauf. Das lässt sich nicht rückgängig machen.</p>
+                  <form method="post" action={`/notebooks/${id}/loeschen`}><button className="knopf knopf-gefahr">Endgültig löschen</button></form>
+                </details>
+              )}
+          </section>
+          <section className="panel panel-chat" aria-labelledby="chat-titel">
+            <h2 id="chat-titel" className="nur-vorlesen">Chat</h2>
+            {/* Der Meta-Refresh oben würde einen laufenden Chat abbrechen – deshalb erst nach der Verarbeitung */}
+            {chatBereit ? <Chat notebookId={id}>{verlauf}</Chat> : (
+              <>
+                <div className="verlauf"><div className="verlauf-inhalt">{verlauf}</div></div>
+                <p className="chat-hinweis">
+                  {laeuft ? 'Quellen werden verarbeitet – der Chat ist gleich verfügbar.'
+                    : 'Sobald eine Quelle bereit ist, kannst du hier Fragen stellen.'}
+                </p>
+              </>
+            )}
+          </section>
+        </Ansicht>
+      </main>
+    </>
   );
 }

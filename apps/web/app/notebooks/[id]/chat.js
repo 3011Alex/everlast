@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { startTransition, useState } from 'react';
 import { sseLesen } from '../../../lib/sse.js';
 
 const MELDUNGEN = {
@@ -12,19 +12,25 @@ const MELDUNGEN = {
 };
 
 // Frage stellen und die Antwort live anzeigen. Gespeichert wird serverseitig; danach lädt der Verlauf neu.
+// children: der gespeicherte Verlauf – die laufende Frage steht im selben Scrollbereich darunter.
 // Die Antwort bleibt reiner Text (kein Markdown, keine Links): eine präparierte Quelle kann so nichts einbetten.
-export default function Chat({ notebookId }) {
+export default function Chat({ notebookId, children }) {
   const router = useRouter();
   const [frage, setFrage] = useState('');
+  const [gestellt, setGestellt] = useState('');
   const [antwort, setAntwort] = useState('');
   const [laeuft, setLaeuft] = useState(false);
   const [fehler, setFehler] = useState(null);
+  const [ansage, setAnsage] = useState('');
 
   async function absenden(e) {
     e.preventDefault();
+    setGestellt(frage);
     setAntwort('');
     setFehler(null);
     setLaeuft(true);
+    setAnsage('Antwort läuft …');
+    let fertig = false;
     try {
       const res = await fetch('/api/chat', {
         method: 'POST',
@@ -44,9 +50,15 @@ export default function Chat({ notebookId }) {
         }
         if (event === 'fertig') {
           ende = true;
+          fertig = true;
           setFrage('');
-          setAntwort('');
-          router.refresh();
+          setAnsage('Antwort fertig.');
+          // Erst leeren, wenn der neu geladene Verlauf da ist – sonst verschwindet die Antwort kurz
+          startTransition(() => {
+            router.refresh();
+            setGestellt('');
+            setAntwort('');
+          });
         }
       }
       if (!ende) setFehler('Verbindung unterbrochen – die Antwort wurde nicht gespeichert.');
@@ -54,16 +66,27 @@ export default function Chat({ notebookId }) {
       setFehler('Verbindung unterbrochen.');
     } finally {
       setLaeuft(false);
+      if (!fertig) setAnsage(''); // sonst wird „Antwort läuft …“ bei der nächsten Frage nicht erneut angesagt
     }
   }
 
   return (
-    <form onSubmit={absenden}>
-      <textarea name="frage" aria-label="Frage" required maxLength={2000} rows={3} value={frage}
-        onChange={(e) => setFrage(e.target.value)} disabled={laeuft} />
-      <button disabled={laeuft || !frage.trim()}>{laeuft ? 'Antwort läuft …' : 'Fragen'}</button>
-      {antwort && <p aria-live="polite" style={{ whiteSpace: 'pre-wrap' }}>{antwort}</p>}
-      {fehler && <p role="alert">{fehler}</p>}
-    </form>
+    <>
+      <div className="verlauf">
+        <div className="verlauf-inhalt">
+          {children}
+          {gestellt && <p className="blase frage">{gestellt}</p>}
+          {gestellt && (laeuft || antwort) && <p className="blase antwort">{antwort || '…'}</p>}
+        </div>
+      </div>
+      {fehler && <p className="meldung" role="alert">{fehler}</p>}
+      <p className="nur-vorlesen" aria-live="polite">{ansage}</p>
+      <form className="eingabe" onSubmit={absenden}>
+        <label htmlFor="frage" className="nur-vorlesen">Frage zu deinen Quellen</label>
+        <textarea id="frage" name="frage" required maxLength={2000} rows={2} value={frage} placeholder="Frage zu deinen Quellen …"
+          onChange={(e) => setFrage(e.target.value)} disabled={laeuft} />
+        <button className="knopf" disabled={laeuft || !frage.trim()}>{laeuft ? 'Läuft …' : 'Fragen'}</button>
+      </form>
+    </>
   );
 }
