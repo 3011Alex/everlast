@@ -34,7 +34,8 @@ Verbindungen).
   Zusammenfassung von allem.
 - **Modell:** dasselbe Chat-Modell wie die App. Ollama erzwingt per JSON-Schema (`format`) die Form: Titel, 3–8
   Folien, je 1–4 Punkte mit Quellennummern. Die Antwort kommt als Stream: Ohne Stream schickt Ollama die
-  Kopfzeilen erst am Ende, und Node bricht nach 300 s ohne Kopfzeilen ab – das eigene Zeitlimit griffe nie. Die Antwort wird nachsichtig bereinigt: Längen kürzen, unbekannte
+  Kopfzeilen erst am Ende, und Node bricht nach 300 s ohne Kopfzeilen ab – das eigene Zeitlimit griffe nie. Mit
+  Stream gilt die 300-s-Grenze nur noch bis zum ersten Token (Warten auf Ollama, Modell laden, Prompt lesen). Die Antwort wird nachsichtig bereinigt: Längen kürzen, unbekannte
   Quellennummern verwerfen, leere Punkte streichen. Erst unter drei brauchbaren Folien gilt sie als gescheitert
   (`failed`, kein Neuversuch: ein kleines Modell scheitert am selben Prompt wieder).
 - **Ingest hat Vorrang:** Der Worker liest zuerst die Ingest-Queue. Eine Präsentation läuft höchstens 15 min. Wird

@@ -283,13 +283,8 @@ describe('Präsentationen', () => {
   test('Gegenprobe: mit verarbeiteter Quelle klappt es; gleichzeitig höchstens eine', async () => {
     const q = await admin.from('sources').update({ status: 'ready', content_sha256: sha }).eq('id', sourceA.id);
     expect(q.error).toBeNull();
-    const zwei = await Promise.all([1, 2].map(() =>
-      a.client.from('presentations').insert({ notebook_id: notebookA.id }).select('id, status, owner_id').single()));
-    const gut = zwei.filter((r) => r.error === null);
-    expect(gut).toHaveLength(1);
-    expect(gut[0].data).toMatchObject({ status: 'pending', owner_id: a.id });
-    expect(zwei.find((r) => r.error)?.error.code).toBe('23505');
-    // Je Nutzer höchstens eine laufende – auch in einem anderen Notebook (partieller Unique-Index auf owner_id)
+    // Zweites Notebook vorab: Die dritte Anforderung folgt dann ohne Pause (ein laufender Worker könnte die erste
+    // sonst schon fertigstellen)
     const nb2 = await a.client.from('notebooks').insert({ title: 'A zweites' }).select().single();
     expect(nb2.error).toBeNull();
     const q2 = await admin.from('sources').insert({
@@ -297,8 +292,15 @@ describe('Präsentationen', () => {
       mime_type: 'application/pdf', size_bytes: 16, status: 'ready', content_sha256: sha,
     });
     expect(q2.error).toBeNull();
+    const zwei = await Promise.all([1, 2].map(() =>
+      a.client.from('presentations').insert({ notebook_id: notebookA.id }).select('id, status, owner_id').single()));
+    // Je Nutzer höchstens eine laufende – auch in einem anderen Notebook (partieller Unique-Index auf owner_id)
     const dritte = await a.client.from('presentations').insert({ notebook_id: nb2.data.id });
     expect(dritte.error?.code).toBe('23505');
+    const gut = zwei.filter((r) => r.error === null);
+    expect(gut).toHaveLength(1);
+    expect(gut[0].data).toMatchObject({ status: 'pending', owner_id: a.id });
+    expect(zwei.find((r) => r.error)?.error.code).toBe('23505');
     // A darf die laufende löschen (ein Worker bricht dann ab)
     const { data } = await a.client.from('presentations').delete().eq('notebook_id', notebookA.id).select('id');
     expect(data.map((r) => r.id)).toEqual([gut[0].data.id]);
