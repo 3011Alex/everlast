@@ -9,6 +9,8 @@
 #   6. Vorprüfung: Stand passt nicht zum Stack (abgebrochenes Release) → Release bricht ab, nichts geändert
 #   7. Schutzprüfung: Plan, der die aktive Farbe oder ihre Route ändern würde, wird abgelehnt
 #   8. Routen-Datei am IaC vorbei geändert → Vorprüfung bricht ab, -replace behebt es
+#   9. Nur mit QUELLE=ghcr (release.yml): Gate Signatur weist ein unsigniertes Image und eine Signatur für einen
+#      anderen Commit ab, nichts geändert
 # Beide Releases nutzen dasselbe Image (CI kennt nur einen Commit) – geprüft wird der Mechanismus.
 # Jedes Release-Gate 2 (smoke.sh) prüft dabei auch den Ingest Ende zu Ende (Edge Function → Queue → Worker).
 set -euo pipefail
@@ -172,4 +174,21 @@ bash scripts/tofu.sh apply -input=false -auto-approve -replace='module.stack.ter
   || fehler "Preview-Route nach -replace nicht wiederhergestellt"
 idempotent "Routen-Behebung"
 
-echo "ok – Release, Umschalten ohne Fehler, Rollback, Drift, Gate-Negativtest, Vor-, Schutz- und Routen-Prüfung nachgewiesen"
+if [ "${QUELLE:-lokal}" = ghcr ]; then
+  schritt "9. Gate Signatur: unsigniertes Image und Signatur eines anderen Commits"
+  stand_vorher=$(stand_lesen)
+  rc=0; RELEASE_TAG="$TAG_UNSIGNIERT" bash scripts/release.sh 2>"$LAST_DIR/signatur.err" || rc=$?
+  [ "$rc" = 8 ] && grep -q 'Gate Signatur' "$LAST_DIR/signatur.err" \
+    || { cat "$LAST_DIR/signatur.err" >&2; fehler "unsigniertes Image hätte am Gate Signatur (Exit 8) scheitern müssen, Exit war $rc"; }
+  [ "$(stand_lesen)" = "$stand_vorher" ] || fehler "Gate Signatur: Release-Stand verändert"
+  [ "$(container_id blue)" = "$blau_vorher" ] || fehler "Gate Signatur: aktive Farbe wurde ersetzt"
+  farbe_pruefen blue
+  idempotent "Gate Signatur"
+  # Gültig signiertes Image, aber als Beleg für einen anderen Commit: abgewiesen. Gegenprobe mit dem richtigen
+  # Commit, damit die Ablehnung nicht an etwas anderem liegt (Netz, Anmeldung).
+  ref=$(jq -r '.colors.blue.image' <<<"$stand_vorher")
+  ! signatur_pruefen "$ref" 0000000000000000000000000000000000000000 || fehler "Signatur eines anderen Commits akzeptiert"
+  signatur_pruefen "$ref" "$(git rev-parse HEAD)" || fehler "Gegenprobe: gültige Signatur von $ref nicht erkannt"
+fi
+
+echo "ok – Release, Umschalten ohne Fehler, Rollback, Drift, Gate-Negativtest, Vor-, Schutz- und Routen-Prüfung${QUELLE:+ (Quelle: $QUELLE)} nachgewiesen"

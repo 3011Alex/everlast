@@ -8,6 +8,35 @@ HTTP_PORT=8080
 schritt() { echo "── $*"; }
 fehler() { echo "FEHLER: $1" >&2; exit "${2:-1}"; }
 
+# Signierte Images (ADR 0002): release.yml baut, prüft (Trivy) und signiert sie auf main – hier wird nur geprüft.
+# Lokal wird nie signiert: Keyless-Signaturen tragen die Identität ins öffentliche Rekor-Log.
+REGISTRY=ghcr.io/3011alex
+TAG_UNSIGNIERT=e2e-unsigniert # absichtlich nie signiert – Negativtest des Gates (e2e.sh)
+SIGNATUR_IDENTITAET=https://github.com/3011Alex/everlast/.github/workflows/release.yml@refs/heads/main
+SIGNATUR_AUSSTELLER=https://token.actions.githubusercontent.com
+
+# Gilt nur, wenn release.yml auf main für genau diesen Commit eine SBOM-Attestation signiert hat.
+# $1 = repo@sha256:…, $2 = Commit-SHA
+signatur_pruefen() {
+  cosign verify-attestation --type cyclonedx \
+    --certificate-identity "$SIGNATUR_IDENTITAET" --certificate-oidc-issuer "$SIGNATUR_AUSSTELLER" \
+    --certificate-github-workflow-sha "$2" "$1" >/dev/null 2>&1
+}
+
+# Gate Signatur: Image aus GHCR holen, auf seinen Digest festlegen, Signatur prüfen; gibt repo@sha256:… aus.
+# Nur diese unveränderliche Referenz kommt in den Release-Stand – ein Tag ließe sich nach der Prüfung umbiegen.
+# $1 = web|worker, $2 = Tag, $3 = Commit, für den das Image signiert sein muss. Exit 8 bei jedem Fehler.
+ghcr_image() {
+  local repo="$REGISTRY/everlast-$1" ref
+  docker pull -q "$repo:$2" >/dev/null 2>&1 \
+    || fehler "Image $repo:$2 nicht abrufbar – release.yml für diesen Commit gelaufen? Paket öffentlich oder docker login ghcr.io?" 8
+  ref=$(docker image inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' "$repo:$2" | grep "^$repo@sha256:" | head -1)
+  [ -n "$ref" ] || fehler "kein Registry-Digest für $repo:$2" 8
+  signatur_pruefen "$ref" "$3" \
+    || fehler "Gate Signatur – $ref ist nicht von release.yml auf main für Commit $3 signiert" 8
+  echo "$ref"
+}
+
 # curl auf *.localhost über 127.0.0.1 – unabhängig davon, ob das System *.localhost auflöst
 curl_lokal() { curl --connect-to "::127.0.0.1:$HTTP_PORT" "$@"; }
 

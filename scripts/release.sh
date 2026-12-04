@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Blue/Green-Release des aktuellen Commits (HEAD) in den lokalen Stack.
 #
-#   1. Images everlast-web:<sha> und everlast-worker:<sha> bauen, falls nicht vorhanden
-#      (Etappe 5: signierte Images aus GHCR + cosign verify)
+#   1. Images: lokal everlast-web:<sha> und everlast-worker:<sha> bauen, falls nicht vorhanden – oder mit
+#      QUELLE=ghcr die in release.yml signierten Images aus GHCR holen und prüfen (Gate Signatur) → Exit 8
 #   2. Vorprüfung: Existiert der Stack schon, muss der Plan mit dem aktuellen Stand leer sein und die Routen-Dateien
 #      müssen dem Stand entsprechen → sonst Exit 6
 #      Migrationen anwenden (Expand/Contract – beide App-Versionen müssen mit dem neuen Schema laufen),
@@ -17,22 +17,34 @@
 # (vor jedem apply per Plan geprüft).
 #
 # RELEASE_EXTRA_ENV="KEY=wert …" überschreibt Umgebungswerte NUR der neuen Farbe – für den Gate-Negativtest
-# (falsche Konfiguration darf nie live gehen).
+# (falsche Konfiguration darf nie live gehen). RELEASE_TAG (nur mit QUELLE=ghcr) wählt ein anderes Web-Image als
+# <sha> – für den Negativtest des Signatur-Gates.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/release-lib.sh
 
 [ -z "$(git status --porcelain)" ] || fehler "Working Tree nicht sauber – nur committete Stände werden released"
 sha=$(git rev-parse HEAD)
-image="everlast-web:$sha"
-worker_image="everlast-worker:$sha"
 
-for paar in "web:$image" "worker:$worker_image"; do
-  schritt "Image ${paar#*:}"
-  if ! docker image inspect "${paar#*:}" >/dev/null 2>&1; then
-    docker build -q -f "apps/${paar%%:*}/Dockerfile" --build-arg REVISION="$sha" -t "${paar#*:}" . >/dev/null
-  fi
-done
+case "${QUELLE:-lokal}" in
+  lokal)
+    image="everlast-web:$sha"
+    worker_image="everlast-worker:$sha"
+    for paar in "web:$image" "worker:$worker_image"; do
+      schritt "Image ${paar#*:}"
+      if ! docker image inspect "${paar#*:}" >/dev/null 2>&1; then
+        docker build -q -f "apps/${paar%%:*}/Dockerfile" --build-arg REVISION="$sha" -t "${paar#*:}" . >/dev/null
+      fi
+    done
+    ;;
+  ghcr)
+    schritt "Gate Signatur: Images aus GHCR, signiert von release.yml auf main für $sha"
+    worker_image=$(ghcr_image worker "$sha" "$sha")
+    image=$(ghcr_image web "${RELEASE_TAG:-$sha}" "$sha")
+    echo "   $image"; echo "   $worker_image"
+    ;;
+  *) fehler "QUELLE muss lokal oder ghcr sein" ;;
+esac
 
 alt=$(stand_lesen)
 aktiv=$(jq -r '.active_color // empty' <<<"$alt")
