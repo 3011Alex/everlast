@@ -12,7 +12,7 @@ terraform {
     }
     vercel = {
       source  = "vercel/vercel"
-      version = "~> 3.17"
+      version = "~> 5.27"
     }
     supabase = {
       source  = "supabase/supabase"

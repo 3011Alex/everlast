@@ -14,9 +14,15 @@ resource "vercel_project" "app" {
   vercel_authentication = {
     deployment_type = "standard_protection"
   }
-  # Das Gate (Smoke-Test) erreicht das noch nicht beförderte Deployment nur über seine geschützte *.vercel.app-URL:
-  # mit dem Header x-vercel-protection-bypass. Das Secret steht im State und kommt als CI-Secret ins Gate.
-  protection_bypass_for_automation = true
+}
+
+# Das Gate (Smoke-Test) erreicht das noch nicht beförderte Deployment nur über seine geschützte *.vercel.app-URL:
+# mit dem Header x-vercel-protection-bypass. Vercel erzeugt das Secret; es steht im State und kommt als CI-Secret ins
+# Gate. Rotation: tofu apply -replace auf diese Ressource (Runbook secrets.md).
+resource "vercel_project_protection_bypass" "gate" {
+  project_id = vercel_project.app.id
+  team_id    = var.team_id
+  note       = "Release-Gate (CI)"
 }
 
 resource "vercel_project_domain" "app" {
@@ -45,7 +51,8 @@ resource "vercel_project_environment_variables" "app" {
   project_id = vercel_project.app.id
   team_id    = var.team_id
   variables = concat(
-    [for k, v in local.variablen : { key = k, value = v, target = ["production", "preview"] }],
+    # Pflichtfeld seit Provider 4.8: Diese Werte sind öffentlich (URL, Modellnamen, Publishable Key) und bleiben lesbar
+    [for k, v in local.variablen : { key = k, value = v, target = ["production", "preview"], sensitive = false }],
     # Die DSN erlaubt nur das Senden von Ereignissen, wird aber trotzdem nicht im Dashboard angezeigt
     var.sentry_dsn == null ? [] : [{ key = "SENTRY_DSN", value = var.sentry_dsn, target = ["production"], sensitive = true }],
   )
