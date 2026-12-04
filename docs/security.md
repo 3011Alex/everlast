@@ -30,6 +30,7 @@ in den ADRs; hier steht, **wogegen** etwas schützt, **wo** es belegt ist und **
 | **R**epudiation | Wer hat in der Cloud was geändert? | Organisations-Trail ins Log-Archiv-Konto; Member-Konten können ihn weder ändern noch löschen. Admins im Management-Konto schon, deshalb dort nur Identity Center, kein Alltagsbetrieb | `tofu test` (aws-org) |
 | | Wer hat was released? | Signatur mit Workflow-Identität im öffentlichen Rekor-Log, SBOM-Attestation | `cosign verify` (Runbook release) |
 | **I**nformation Disclosure | Fremde Quellen lesen | RLS auf allen Tabellen, Storage-Pfade `<uid>/…`, exakte Vektorsuche je Notebook | RLS-Tests inkl. Storage und RPC |
+| | Originaldatei hinter einem Zitat-Link | `/quellen/<id>/datei` nur mit dem Nutzer-Token (RLS auf der Zeile, Storage-Policy auf der Datei), Text und Markdown als `text/plain` mit `nosniff`; PDFs inline nur für den Besitzer | Smoke-Test: eigene Datei, unbekannte ID 404; RLS-Tests inkl. Storage |
 | | Parser liest Geheimnisse des Workers | Kindprozess ohne Umgebung, Node-Permission-Model, Worker ohne Supabase-Schlüssel | Parser-Sperrtests |
 | | Daten über Bild-URLs aus der Antwort abziehen | Antwort nur als Text (React escapt, kein Markdown), CSP `img-src 'self' data:` in Caddy | Unit-Test: Quelle kann die Abgrenzung im Prompt nicht schließen |
 | | Fehlerberichte mit Nutzerdaten | Sentry ohne Header, Bodies, Cookies, IP (ADR 0007) | Unit-Test der Sentry-Konfiguration |

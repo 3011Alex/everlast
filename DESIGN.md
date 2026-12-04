@@ -48,6 +48,7 @@ Alle Textfarben erreichen mindestens 4,5:1 auf ihrem Grund.
 | `.quellen` | Liste der Quellen | Fehlertext unter dem Titel, Aktionen als Textknöpfe mit eindeutigem `aria-label` |
 | `.gefahrenzone` | Notebook löschen | `details` ohne JS; während der Verarbeitung ein Link (der Refresh würde es zuklappen) |
 | `.blase.frage` / `.blase.antwort` | Gespräch | Frage rechts im Akzent, Antwort links als Karte mit `.zitate` (`[n] Titel, S. x`) |
+| `.zitate` (`zitat.js`) | Beleg je Zitat | `details` ohne JS: aufgeklappt der zitierte Abschnitt; bei PDFs ein Link „Im PDF öffnen (S. x)“ auf `/quellen/<id>/datei#page=x` (Handy-Browser ignorieren die Seite oft) |
 | `.eingabe` | Frage stellen | Textarea + Knopf; die Live-Region sagt nur „Antwort läuft“ und „fertig“ an |
 | `.meldung` | Fehler (`?fehler=`) | Steht über den Spalten, ist also auf dem Handy in beiden Ansichten sichtbar |
 
