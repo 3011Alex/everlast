@@ -69,9 +69,11 @@ iterativem Scan (pgvector ≥ 0.8) oder Partitionierung.
 
 ## Bewusst offen
 
-- **Verwaiste Storage-Objekte (DSGVO):** Wird ein Notebook oder Nutzer gelöscht, entfernt die Kaskade die Zeilen,
-  nicht die Dateien. Geplant: Notebook-Löschen in der App räumt erst die Dateien ab (Etappe 4d), ein Aufräumjob
-  (Edge Function per `pg_cron`) entfernt Objekte ohne Quelle.
+- **Verwaiste Storage-Objekte (DSGVO):** Die Kaskade der Datenbank erreicht den Storage nicht. Notebook-Löschen in
+  der App räumt deshalb erst alle Dateien ab, dann die Zeilen (Smoke-Test prüft: keine Reste). Offen bleiben:
+  Löschen eines Nutzerkontos (die Kaskade über `auth.users` lässt seine Dateien zurück) und eine Quelle, die genau
+  zwischen Auflisten und Löschen hochgeladen wird. Dafür ist ein Aufräumjob geplant (Edge Function per `pg_cron`,
+  entfernt Objekte ohne Quelle).
 - Der Worker kann Statusübergänge wie `ready → processing` setzen (Neuverarbeitung); nur der Rücksprung auf
   `pending` ist ihm verwehrt.
 - Akzeptiert: Nutzer können in ihrem eigenen Notebook Nachrichten mit Rolle `assistant` schreiben (betrifft nur

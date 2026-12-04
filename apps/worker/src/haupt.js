@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import pg from 'pg';
 import { PARSER_ARGS } from './kindprozess.js';
+import { fehlerMelden, sentryLeeren, sentryStarten } from '@everlast/sentry';
 import { zerlegen } from './zerlegen.js';
 
 const umgebung = (name, standard) => {
@@ -26,6 +27,7 @@ const MAX_VERSUCHE = 3;
 const VT_S = 120; // Sichtbarkeit einer gelesenen Nachricht; wird während der Arbeit alle 60 s verlängert
 const DIMENSIONEN = 1024;
 const QUEUE = 'ingest';
+sentryStarten({ beenden: true });
 
 // Fehler, bei denen ein erneuter Versuch nichts ändert: Quelle sofort auf failed. Die Meldung sieht der Nutzer.
 class Endgueltig extends Error {}
@@ -51,6 +53,7 @@ process.once('SIGTERM', async () => {
   if (aktuelleNachricht !== null) {
     await db.query('select pgmq.set_vt($1::text, $2::bigint, 0)', [QUEUE, aktuelleNachricht]).catch(() => {});
   }
+  await sentryLeeren();
   process.exit(0);
 });
 
@@ -172,6 +175,7 @@ async function verarbeiten({ msg_id: msgId, read_ct: versuche, message }) {
   if (versuche > MAX_VERSUCHE) {
     await status(id, 'failed', 'Verarbeitung mehrfach abgebrochen');
     log('aufgegeben', { source_id: id, versuche });
+    fehlerMelden(new Error('Verarbeitung mehrfach abgebrochen (Absturz oder Speichergrenze?)'), { source_id: id, versuche });
     return archivieren();
   }
 
@@ -194,10 +198,18 @@ async function verarbeiten({ msg_id: msgId, read_ct: versuche, message }) {
   } catch (e) {
     // Beim Beenden (SIGTERM) bricht der Kindprozess ab – das ist kein Fehler der Quelle; die Nachricht ist freigegeben
     if (stopp) return;
+    // Quelle während der Verarbeitung gelöscht (Chunk-Insert scheitert dann an RLS oder Fremdschlüssel): kein Fehler
+    const { rowCount } = await db.query('select 1 from public.sources where id = $1', [id]).catch(() => ({ rowCount: 1 }));
+    if (rowCount === 0) {
+      log('quelle_geloescht', { msg_id: msgId });
+      return archivieren();
+    }
     if (e instanceof Endgueltig || versuche >= MAX_VERSUCHE) {
       await status(id, 'failed', e instanceof Endgueltig ? e.message : 'Verarbeitung fehlgeschlagen');
       await archivieren();
       log('fehlgeschlagen', { source_id: id, versuche, fehler: e.message });
+      // Endgültig = Problem der Datei (sieht der Nutzer); alles andere ist ein Betriebsfehler
+      if (!(e instanceof Endgueltig)) fehlerMelden(e, { source_id: id, versuche });
     } else {
       // Vorübergehend (LLM/Netz): Nachricht kommt nach Ablauf der Sichtbarkeit erneut
       log('neuer_versuch_spaeter', { source_id: id, versuche, fehler: e.message });
@@ -219,6 +231,7 @@ while (!stopp) {
     await verarbeiten(rows[0]);
   } catch (e) {
     log('fehler', { fehler: e.message });
+    fehlerMelden(e);
     await new Promise((r) => setTimeout(r, 5000));
   } finally {
     aktuelleNachricht = null;

@@ -39,8 +39,8 @@ jobs:
       - name: Migrationen linten (squawk)
         run: make lint-migrations
 
-      - name: Unit-Tests Web (Chat-Logik)
-        run: pnpm --filter @everlast/web test
+      - name: Unit-Tests Web (Chat-Logik) und Sentry-Konfiguration (keine Datensammlung)
+        run: pnpm --filter @everlast/web --filter @everlast/sentry test
 
       - name: Lokale Supabase starten (wendet alle Migrationen an; Edge Runtime für register-source)
         run: pnpm exec supabase start -x realtime,imgproxy,logflare,vector,supavisor,studio,mailpit
@@ -77,6 +77,12 @@ jobs:
 
       - name: Lokale Supabase starten (mit Edge Runtime für register-source)
         run: pnpm exec supabase start -x realtime,imgproxy,logflare,vector,supavisor,studio,mailpit
+
+      # Sentry mit einer DSN ohne Empfänger: So startet das SDK in Web-App und Worker wirklich (Gate 1 und 2
+      # zeigen, dass es im Image vollständig ist); Berichte gehen ins Leere
+      - name: Sentry-DSN ohne Empfänger
+        run: |
+          echo '{"sentry_dsn": "http://e2e@127.0.0.1:9/1"}' > infra/live/local/sentry.auto.tfvars.json
 
       - name: Release, Umschalten unter Last, Rollback, Drift, Gate-Negativtest
         run: make e2e

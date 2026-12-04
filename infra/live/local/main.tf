@@ -54,4 +54,5 @@ module "stack" {
   worker_db_password = var.worker_db_password
   llm_base_url       = coalesce(var.llm_base_url, local.llm_standard.llm_base_url)
   embed_model        = coalesce(var.embed_model, local.llm_standard.embed_model)
+  sentry_dsn         = var.sentry_dsn
 }

@@ -93,3 +93,10 @@ variable "ollama_memory_mb" {
   type        = number
   default     = 6144
 }
+
+variable "sentry_dsn" {
+  description = "Sentry-DSN für den Worker (optional). Die Web-App bekommt sie über die Farb-Umgebung (release.sh)."
+  type        = string
+  default     = null
+  sensitive   = true
+}

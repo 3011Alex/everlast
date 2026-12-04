@@ -158,13 +158,18 @@ resource "terraform_data" "caddy_reload" {
 
 # ── Ingest-Worker ─────────────────────────────────────────────────────────────────────────────────
 # Kein Port. Spricht nur mit Postgres (Rolle ingest_worker), Storage (signierte URLs über Kong) und dem LLM.
+locals {
+  # DSN null oder leer: ohne Sentry (coalesce überspringt beides)
+  worker_sentry = coalesce(var.sentry_dsn, "-") == "-" ? [] : ["SENTRY_DSN=${var.sentry_dsn}"]
+}
+
 resource "docker_container" "worker" {
   count = var.worker_image == null ? 0 : var.worker_count
 
   name    = "everlast-worker-${count.index + 1}"
   image   = var.worker_image
   restart = "unless-stopped"
-  env = [
+  env = concat([
     "PGHOST=db",
     "PGPORT=5432",
     "PGDATABASE=postgres",
@@ -173,7 +178,7 @@ resource "docker_container" "worker" {
     "LLM_BASE_URL=${var.llm_base_url}",
     "EMBED_MODEL=${var.embed_model}",
     "STORAGE_ORIGIN=http://kong:8000",
-  ]
+  ], local.worker_sentry)
   # Bei SIGTERM gibt der Worker seine Nachricht sofort frei (set_vt 0) und beendet sich
   stop_timeout = 10
 
