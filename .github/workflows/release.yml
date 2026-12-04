@@ -1,8 +1,9 @@
 name: release
 
 # Lieferkette (ADR 0002): bauen → prüfen (Trivy-Gate, SBOM) → signieren → Release Ende zu Ende mit genau diesen
-# signierten Images. Getrennte Jobs mit getrennten Rechten: Der Scanner läuft nie in einem Job, der signieren darf –
-# ein kompromittierter Scanner könnte höchstens pushen, aber keine gültige Signatur erzeugen.
+# signierten Images. Getrennte Jobs mit getrennten Rechten: Der Scanner läuft nie in einem Job, der pushen oder
+# signieren darf. Ein kompromittierter Scanner bestimmt höchstens den Inhalt der SBOM – welches Image signiert wird,
+# prüft der Signier-Job selbst gegen die Registry.
 # Zwischen den Jobs reisen nur Digests (ref-*.txt), nie Tags: Tags in der Registry sind veränderlich.
 
 on:
@@ -11,10 +12,6 @@ on:
   workflow_dispatch:
 
 permissions: {}
-
-concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: false
 
 env:
   MISE_VERSION: "2026.12.2"
@@ -104,10 +101,13 @@ jobs:
           version: ${{ env.MISE_VERSION }}
           install_args: cosign
           cache: false
+      # Genau diese beiden Artefakte, mit festem Namen (kein Muster, das weitere Uploads einsammeln könnte)
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: "*-${{ matrix.app }}"
-          merge-multiple: true
+          name: ref-${{ matrix.app }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sbom-${{ matrix.app }}
       # Eine signierte Aussage je Digest: die SBOM-Attestation. Das Release-Gate prüft genau diesen Typ – unter
       # cosign 3 würde `cosign verify` jedes beliebige Bundle derselben Identität akzeptieren.
       - name: SBOM als signierte Attestation anhängen
@@ -115,8 +115,14 @@ jobs:
           APP: ${{ matrix.app }}
           GHCR_TOKEN: ${{ github.token }}
         run: |
+          repo="ghcr.io/3011alex/everlast-$APP"
+          ref=$(cat "ref-$APP.txt")
+          [[ "$ref" =~ ^$repo@sha256:[0-9a-f]{64}$ ]] || { echo "::error::unerwartete Referenz: $ref"; exit 1; }
           printf %s "$GHCR_TOKEN" | cosign login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          cosign attest --yes --type cyclonedx --predicate "sbom-$APP.json" "$(cat "ref-$APP.txt")"
+          # Unabhängig vom Artefakt: Der Digest muss der sein, den der Bau-Job für diesen Commit gepusht hat
+          digest=$(docker buildx imagetools inspect "$repo:$GITHUB_SHA" --format '{{json .Manifest}}' | jq -r .digest)
+          [ "$ref" = "$repo@$digest" ] || { echo "::error::$ref ist nicht $repo:$GITHUB_SHA ($digest)"; exit 1; }
+          cosign attest --yes --type cyclonedx --predicate "sbom-$APP.json" "$ref"
 
   e2e:
     name: Release Ende-zu-Ende mit signierten Images (Gate Signatur, Blue/Green, Rollback, Drift)

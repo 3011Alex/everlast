@@ -1,6 +1,8 @@
 # Runbook: Release (lokal, Blue/Green)
 
-**Wann:** Ein neuer Stand von `main` soll live gehen.
+**Wann:** Ein neuer Stand von `main` soll live gehen. Für Stände von `main` ist `QUELLE=ghcr` der vorgesehene
+Weg: Dann läuft genau das, was `release.yml` geprüft und signiert hat. Ohne `QUELLE` werden die Images lokal
+gebaut – für Entwicklung und Pull Requests.
 
 ## Ablauf
 
@@ -62,7 +64,10 @@ cosign verify-attestation --type cyclonedx \
 - **Trivy-Gate rot in `release.yml`:** Eine neue Lücke mit verfügbarem Fix im Image. Basis-Image bzw. Abhängigkeit
   aktualisieren (neuer PR). Nur wenn die Lücke nachweislich nicht ausnutzbar ist: Eintrag mit Begründung und
   Ablaufdatum in `.trivyignore`.
-- Ältere Commits ohne `release.yml`-Lauf lassen sich nur lokal gebaut releasen (`QUELLE=lokal`).
+- Ältere Commits ohne `release.yml`-Lauf lassen sich nur lokal gebaut releasen (`QUELLE=lokal`). Dasselbe gilt,
+  wenn `release.yml` für einen Commit gescheitert ist – dann gibt es für ihn keine signierten Images.
+- `make rollback` prüft keine Signatur: Es schaltet auf die Farbe zurück, die schon durch ein Release (mit dessen
+  Gates) kam. Wurde sie lokal gebaut released, läuft nach dem Rollback ein unsigniertes Image.
 
 ## Migrationen: Expand/Contract
 

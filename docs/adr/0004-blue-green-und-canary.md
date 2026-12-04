@@ -20,8 +20,8 @@ Der lokale Stack ist IaC (OpenTofu, Docker-Provider); dieselbe Logik soll späte
   Umschalten darf sich kein Container ändern, und nur dann darf sich die Route der aktiven Farbe ändern. Änderungen am Stack selbst laufen bewusst über `make up`.
 - **Gates:** Health (Supabase erreichbar, Schlüssel gültig) und Smoke-Test (Login, Schreiben, Lesen mit RLS) gegen
   die Preview. Scheitert eins, wird der vorherige Soll-Zustand wiederhergestellt – ebenfalls über die
-  Plan-Prüfung; hat die Prüfung den Plan abgelehnt, wird nur der Stand zurückgeschrieben (nichts angewendet). Ab Etappe 5 kommt die
-  Signaturprüfung des Images (cosign) als erstes Gate dazu.
+  Plan-Prüfung; hat die Prüfung den Plan abgelehnt, wird nur der Stand zurückgeschrieben (nichts angewendet). Mit `QUELLE=ghcr` (so
+  in `release.yml`) kommt davor die Signaturprüfung der Images als erstes Gate dazu (ADR 0002).
 - **Umschalten ohne Caddy-Reload:** Caddy liest die Ziel-Farbe bei jedem Request aus einer Datei
   (`reverse_proxy everlast-web-{file./etc/caddy/aktiv}:3000`). OpenTofu ersetzt sie atomar per `rename`
   (`terraform_data.route`). Laufende Requests der alten Farbe laufen zu Ende, die alte Farbe läuft ja weiter.

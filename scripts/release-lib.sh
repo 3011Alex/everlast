@@ -18,10 +18,15 @@ SIGNATUR_AUSSTELLER=https://token.actions.githubusercontent.com
 
 # Gilt nur, wenn release.yml auf main für genau diesen Commit eine SBOM-Attestation signiert hat.
 # $1 = repo@sha256:…, $2 = Commit-SHA
+# Bei Ablehnung die letzten Zeilen von cosign auf stderr – „nicht signiert“ und „Netz/Anmeldung“ sehen sonst gleich aus.
 signatur_pruefen() {
-  cosign verify-attestation --type cyclonedx \
+  command -v cosign >/dev/null || { echo "FEHLER: cosign fehlt (mise install)" >&2; return 1; }
+  local ausgabe
+  ausgabe=$(cosign verify-attestation --type cyclonedx \
     --certificate-identity "$SIGNATUR_IDENTITAET" --certificate-oidc-issuer "$SIGNATUR_AUSSTELLER" \
-    --certificate-github-workflow-sha "$2" "$1" >/dev/null 2>&1
+    --certificate-github-workflow-sha "$2" "$1" 2>&1 >/dev/null) && return 0
+  tail -3 <<<"$ausgabe" | sed 's/^/   cosign: /' >&2
+  return 1
 }
 
 # Gate Signatur: Image aus GHCR holen, auf seinen Digest festlegen, Signatur prüfen; gibt repo@sha256:… aus.

@@ -18,7 +18,7 @@ bauen() {
 }
 
 bauen "$sha" "$repo:$sha"
-ref=$(docker image inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' "$repo:$sha" | grep "^$repo@sha256:" | head -1)
+ref=$(docker image inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' "$repo:$sha" | grep "^$repo@sha256:" | head -1 || true)
 [ -n "$ref" ] || fehler "kein Registry-Digest für $repo:$sha"
 echo "$ref" >"ref-$app.txt"
 echo "$ref"
