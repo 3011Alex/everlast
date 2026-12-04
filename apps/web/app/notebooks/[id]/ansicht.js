@@ -12,7 +12,9 @@ export default function Ansicht({ start, anzahlQuellen, children }) {
     setAnsicht(neu);
     const url = new URL(window.location.href);
     url.searchParams.set('ansicht', neu);
-    url.searchParams.delete('loeschen'); // sonst bliebe der Meta-Refresh beim nächsten Laden aus
+    // loeschen hielte den Meta-Refresh an, fehler zwänge die Ansicht beim nächsten Laden zurück auf die Quellen
+    url.searchParams.delete('loeschen');
+    url.searchParams.delete('fehler');
     window.history.replaceState(window.history.state, '', url);
   }
 

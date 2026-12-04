@@ -69,5 +69,6 @@ Alle Textfarben erreichen mindestens 4,5:1 auf ihrem Grund.
 `scripts/smoke.sh` und `scripts/last-ingest.sh` lesen das HTML. Bei Änderungen erhalten:
 
 - `<a href="/notebooks/<id>">Titel</a>`: `href` als letztes Attribut, der Titel direkt dahinter.
-- Genau ein `data-status` je Quelle, genau ein Formular `action="/quellen/<id>/loeschen"` je Quelle.
+- Genau ein `data-status` je Quelle, genau ein Formular `action="/quellen/<id>/loeschen"` je Quelle; es leitet
+  auf `/notebooks/<id>?ansicht=quellen` zurück.
 - `data-rolle` an jeder Nachricht, `data-zitate` an der Zitatliste, die E-Mail des Nutzers auf der Startseite.
