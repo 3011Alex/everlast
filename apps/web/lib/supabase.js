@@ -38,6 +38,24 @@ export function fremdeHerkunft(request) {
   }
 }
 
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+// Aufruf der Edge Function register-source mit dem Token des angemeldeten Nutzers (sie prüft alles selbst)
+export async function registerSource(sb, { query = '', ...init }) {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return null;
+  return fetch(`${process.env.SUPABASE_URL}/functions/v1/register-source${query}`, {
+    method: 'POST',
+    ...init,
+    headers: {
+      ...init.headers,
+      Authorization: `Bearer ${session.access_token}`,
+      apikey: process.env.SUPABASE_PUBLISHABLE_KEY,
+    },
+    signal: AbortSignal.timeout(120_000),
+  }).catch(() => null);
+}
+
 // Relative Weiterleitung nach einem Formular-POST: unabhängig davon, unter welchem Host die App hinter Caddy läuft.
 export function weiterleiten(pfad) {
   return new Response(null, { status: 303, headers: { Location: pfad } });

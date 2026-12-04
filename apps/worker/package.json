@@ -1,0 +1,16 @@
+{
+  "name": "@everlast/worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/haupt.js",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "pg": "8.23.1",
+    "unpdf": "2.2.3"
+  },
+  "devDependencies": {
+    "vitest": "5.1.2"
+  }
+}

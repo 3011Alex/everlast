@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # Blue/Green-Release des aktuellen Commits (HEAD) in den lokalen Stack.
 #
-#   1. Image everlast-web:<sha> bauen, falls nicht vorhanden (Etappe 5: signiertes Image aus GHCR + cosign verify)
+#   1. Images everlast-web:<sha> und everlast-worker:<sha> bauen, falls nicht vorhanden
+#      (Etappe 5: signierte Images aus GHCR + cosign verify)
 #   2. Vorprüfung: Existiert der Stack schon, muss der Plan mit dem aktuellen Stand leer sein → sonst Exit 6
-#      Migrationen anwenden (Expand/Contract – beide App-Versionen müssen mit dem neuen Schema laufen)
-#   3. Neue Version in der INAKTIVEN Farbe starten; preview.notebook.localhost zeigt darauf
+#      Migrationen anwenden (Expand/Contract – beide App-Versionen müssen mit dem neuen Schema laufen),
+#      Passwort der Worker-Rolle setzen
+#   3. Neue Version in der INAKTIVEN Farbe starten; preview.notebook.localhost zeigt darauf. Der Worker (nicht
+#      blue/green, kompatibel mit beiden Versionen) wechselt gleich mit – Gate 2 prüft so auch ihn
 #      Plan verletzt den Schutz der aktiven Farbe oder scheitert → Exit 6
 #      Gate 1: Healthcheck (tofu wartet auf „healthy“)   → Exit 3
 #   4. Gate 2: Smoke-Test gegen die Preview               → Exit 4
@@ -21,11 +24,14 @@ source scripts/release-lib.sh
 [ -z "$(git status --porcelain)" ] || fehler "Working Tree nicht sauber – nur committete Stände werden released"
 sha=$(git rev-parse HEAD)
 image="everlast-web:$sha"
+worker_image="everlast-worker:$sha"
 
-schritt "Image $image"
-if ! docker image inspect "$image" >/dev/null 2>&1; then
-  docker build -q -f apps/web/Dockerfile --build-arg REVISION="$sha" -t "$image" . >/dev/null
-fi
+for paar in "web:$image" "worker:$worker_image"; do
+  schritt "Image ${paar#*:}"
+  if ! docker image inspect "${paar#*:}" >/dev/null 2>&1; then
+    docker build -q -f "apps/${paar%%:*}/Dockerfile" --build-arg REVISION="$sha" -t "${paar#*:}" . >/dev/null
+  fi
+done
 
 alt=$(stand_lesen)
 aktiv=$(jq -r '.active_color // empty' <<<"$alt")
@@ -38,6 +44,7 @@ fi
 
 schritt "Migrationen anwenden"
 pnpm exec supabase migration up >/dev/null
+bash scripts/worker-passwort.sh
 
 # Soll-Zustand fortschreiben: neue Farbe bekommt Image und Umgebung, preview zeigt auf sie
 ziel=$( [ "$aktiv" = blue ] && echo green || echo blue )
@@ -45,8 +52,9 @@ env_json=$(app_env "$sha")
 for paar in ${RELEASE_EXTRA_ENV:-}; do
   env_json=$(jq --arg k "${paar%%=*}" --arg v "${paar#*=}" '.[$k] = $v' <<<"$env_json")
 done
-neu=$(jq --arg z "$ziel" --arg img "$image" --argjson env "$env_json" \
-  '.colors[$z] = {image: $img, env: $env} | .preview_color = $z' <<<"$alt")
+# Worker: läuft ab jetzt mit dem neuen Image; je Farbe gemerkt, damit rollback.sh das passende zurückholt
+neu=$(jq --arg z "$ziel" --arg img "$image" --argjson env "$env_json" --arg w "$worker_image" \
+  '.colors[$z] = {image: $img, env: $env, worker_image: $w} | .preview_color = $z | .worker_image = $w' <<<"$alt")
 
 schritt "Farbe $ziel starten (aktiv bleibt: ${aktiv:-keine})"
 stand_schreiben "$neu"

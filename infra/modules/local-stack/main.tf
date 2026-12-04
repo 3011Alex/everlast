@@ -125,3 +125,48 @@ resource "terraform_data" "caddy_reload" {
     EOT
   }
 }
+
+# ── Ingest-Worker ─────────────────────────────────────────────────────────────────────────────────
+# Kein Port. Spricht nur mit Postgres (Rolle ingest_worker), Storage (signierte URLs über Kong) und dem LLM.
+resource "docker_container" "worker" {
+  count = var.worker_image == null ? 0 : var.worker_count
+
+  name    = "everlast-worker-${count.index + 1}"
+  image   = var.worker_image
+  restart = "unless-stopped"
+  env = [
+    "PGHOST=db",
+    "PGPORT=5432",
+    "PGDATABASE=postgres",
+    "PGUSER=ingest_worker",
+    "PGPASSWORD=${var.worker_db_password}",
+    "LLM_BASE_URL=${var.llm_base_url}",
+    "EMBED_MODEL=${var.embed_model}",
+    "STORAGE_ORIGIN=http://kong:8000",
+  ]
+  # Bei SIGTERM gibt der Worker seine Nachricht sofort frei (set_vt 0) und beendet sich
+  stop_timeout = 10
+
+  wait         = true
+  wait_timeout = 60
+
+  networks_advanced {
+    name = data.docker_network.supabase.id
+  }
+
+  read_only     = true
+  security_opts = ["no-new-privileges:true"]
+  capabilities {
+    drop = ["ALL"]
+  }
+  tmpfs = {
+    "/tmp" = "rw,noexec,nosuid,size=16m"
+  }
+  memory      = 768 # Worker + Parser-Kindprozess (max. 384 MB Heap)
+  memory_swap = 768
+  log_driver  = "json-file"
+  log_opts = {
+    max-size = "10m"
+    max-file = "3"
+  }
+}

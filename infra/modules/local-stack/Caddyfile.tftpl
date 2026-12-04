@@ -9,6 +9,10 @@
 }
 
 (sicherheit) {
+	# Uploads max. 20 MB (+ Formular-Overhead); größere Anfragen weist schon Caddy ab
+	request_body {
+		max_size 21MB
+	}
 	header {
 		X-Content-Type-Options nosniff
 		X-Frame-Options DENY

@@ -11,12 +11,12 @@ make release            # = scripts/release.sh, released immer HEAD
 
 | Schritt | Was passiert | Scheitert → |
 |---|---|---|
-| Image | `everlast-web:<sha>` wird gebaut, falls nicht vorhanden (ab Etappe 5: signiertes Image aus GHCR, `cosign verify`) | Abbruch, nichts geändert |
+| Images | `everlast-web:<sha>` und `everlast-worker:<sha>` werden gebaut, falls nicht vorhanden (ab Etappe 5: signierte Images aus GHCR, `cosign verify`) | Abbruch, nichts geändert |
 | Vorprüfung | Existiert der Stack schon: Plan mit dem aktuellen Stand muss leer sein (kein Drift, kein geänderter Modul-/Caddy-Code, kein abgebrochenes Release) | Exit 6, nichts geändert → [drift.md](drift.md) |
-| Migrationen | `supabase migration up` | Abbruch, App unverändert |
-| Neue Farbe | Inaktive Farbe bekommt das Image; `preview.notebook.localhost` zeigt darauf. Vorher prüft das Skript am Plan, dass die aktive Farbe, Caddy und das Netz unverändert bleiben | Exit 6, nichts angewendet, Stand zurückgeschrieben |
+| Migrationen | `supabase migration up`, danach Passwort der Worker-Rolle setzen (`worker-passwort.sh`) | Abbruch, App unverändert |
+| Neue Farbe | Inaktive Farbe bekommt das Image, der Worker das neue Worker-Image (er ist nicht blue/green, ADR 0005); `preview.notebook.localhost` zeigt darauf. Vorher prüft das Skript am Plan, dass die aktive Farbe, Caddy und das Netz unverändert bleiben | Exit 6, nichts angewendet, Stand zurückgeschrieben |
 | Gate 1: Health | `tofu apply` wartet auf „healthy“ (Supabase erreichbar, Schlüssel gültig) | Exit 3, vorheriger Stand wiederhergestellt¹ |
-| Gate 2: Smoke | `scripts/smoke.sh` gegen die Preview: Login, CSRF-Abweisung, Notebook anlegen, wiederfinden, Session-Refresh nach Ablauf, Logout | Exit 4, vorheriger Stand wiederhergestellt¹ |
+| Gate 2: Smoke | `scripts/smoke.sh` gegen die Preview: Login, CSRF-Abweisung, Notebook anlegen, wiederfinden, Session-Refresh nach Ablauf, Quelle hochladen → vom Worker verarbeitet (`ready`) → löschen ohne Datei-Reste, Logout | Exit 4, vorheriger Stand wiederhergestellt¹ |
 | Umschalten | `notebook.localhost` → neue Farbe (Caddy-Reload, laufende Requests laufen zu Ende); danach muss `notebook.localhost` die neue Farbe melden | Exit 5, alte Farbe bleibt bzw. wird wieder aktiv¹ |
 
 ¹ Auch die Wiederherstellung läuft über die Plan-Prüfung. Lehnt sie den Plan ab, meldet das Skript eine WARNUNG:
@@ -46,6 +46,12 @@ Fehlerhafte Migration? Nie zurückdrehen, sondern **Forward-Fix**: neue Migratio
 Bestehende Migrationen ändern ist verboten (CI-Check `migrations-append-only.sh`).
 
 ## Fallstricke
+
+- Gate 2 braucht ein Embedding-Modell. Bis Etappe 4c (Ollama-Container) vorher `make fake-llm` ausführen
+  (Test-Double, schreibt `infra/live/local/llm.auto.tfvars.json`) oder dort einen eigenen Ollama-Server eintragen.
+- Nach einem Neustart von Docker (z. B. wenn WSL die Distribution im Leerlauf beendet) fehlt die Edge Runtime der
+  lokalen Supabase – ihr Container hat keine Restart-Policy. Symptom: Upload und Smoke-Test scheitern mit 503.
+  Abhilfe: `pnpm exec supabase stop && make db-up`, danach `make up`.
 
 - Nur committete Stände werden released (sauberer Working Tree).
 - Sessions sind pro Host getrennt (Cookies ohne Domain): Wer auf der Preview angemeldet ist, ist es nicht auf

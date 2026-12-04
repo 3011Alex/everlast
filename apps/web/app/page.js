@@ -22,7 +22,7 @@ export default async function Start() {
         <button>Anlegen</button>
       </form>
       {error ? <p role="alert">Notebooks konnten nicht geladen werden.</p> : (
-        <ul>{notebooks.map((n) => <li key={n.id}>{n.title}</li>)}</ul>
+        <ul>{notebooks.map((n) => <li key={n.id}><a href={`/notebooks/${n.id}`}>{n.title}</a></li>)}</ul>
       )}
       <form method="post" action="/auth/logout"><button>Abmelden</button></form>
     </main>

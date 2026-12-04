@@ -1,0 +1,226 @@
+// Ingest-Worker: holt Nachrichten aus der pgmq-Queue „ingest“, lädt die geprüfte Datei über die signierte URL,
+// zerlegt sie in Abschnitte, berechnet Embeddings (Ollama-API) und schreibt die Chunks.
+//
+// Rechte: nur die Datenbank-Rolle ingest_worker (PG*-Umgebungsvariablen), kein Supabase-Schlüssel.
+// Zustellung „mindestens einmal“: Chunks einer Quelle werden in einer Transaktion ersetzt (idempotent), die
+// Nachricht erst danach archiviert. Abstürze zählt pgmq über read_ct mit.
+import { fork } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
+import pg from 'pg';
+import { PARSER_ARGS } from './kindprozess.js';
+import { zerlegen } from './zerlegen.js';
+
+const umgebung = (name, standard) => {
+  const wert = process.env[name] ?? standard;
+  if (wert === undefined) throw new Error(`${name} fehlt`);
+  return wert;
+};
+const LLM_BASE_URL = umgebung('LLM_BASE_URL');
+const EMBED_MODEL = umgebung('EMBED_MODEL', 'bge-m3');
+// Nur signierte URLs des eigenen Storage werden geladen (Schutz gegen SSRF über manipulierte Nachrichten)
+const STORAGE_ORIGIN = new URL(umgebung('STORAGE_ORIGIN')).origin;
+const MAX_CHUNKS = Number(umgebung('MAX_CHUNKS', '2000'));
+const MAX_BYTES = 20 * 1024 * 1024;
+const MAX_VERSUCHE = 3;
+const VT_S = 120; // Sichtbarkeit einer gelesenen Nachricht; wird während der Arbeit alle 60 s verlängert
+const DIMENSIONEN = 1024;
+const QUEUE = 'ingest';
+
+// Fehler, bei denen ein erneuter Versuch nichts ändert: Quelle sofort auf failed. Die Meldung sieht der Nutzer.
+class Endgueltig extends Error {}
+
+const db = new pg.Pool({ max: 2 });
+// Verbindungsabbruch einer ruhenden Verbindung (z. B. DB-Neustart): protokollieren statt Absturz; der Pool baut neu auf
+db.on('error', (e) => log('db_verbindung', { fehler: e.message }));
+let stopp = false;
+let aktuelleNachricht = null;
+let kind = null;
+
+const log = (ereignis, daten = {}) => console.log(JSON.stringify({ zeit: new Date().toISOString(), ereignis, ...daten }));
+
+// Lebenszeichen für den Docker-Healthcheck (läuft, solange die Event-Loop nicht blockiert)
+const herzschlag = () => writeFileSync('/tmp/herzschlag', String(Date.now()));
+herzschlag();
+setInterval(herzschlag, 10_000).unref();
+
+process.once('SIGTERM', async () => {
+  stopp = true;
+  kind?.kill('SIGKILL');
+  // Laufende Nachricht sofort wieder freigeben, statt die Sichtbarkeit ablaufen zu lassen
+  if (aktuelleNachricht !== null) {
+    await db.query('select pgmq.set_vt($1::text, $2::bigint, 0)', [QUEUE, aktuelleNachricht]).catch(() => {});
+  }
+  process.exit(0);
+});
+
+async function status(id, wert, fehler = null) {
+  await db.query('update public.sources set status = $2, error = $3, updated_at = now() where id = $1', [id, wert, fehler]);
+}
+
+async function laden(url, erwarteteGroesse) {
+  let u;
+  try {
+    u = new URL(url);
+  } catch {
+    throw new Endgueltig('Ungültige Download-Adresse');
+  }
+  if (u.origin !== STORAGE_ORIGIN || !u.pathname.startsWith('/storage/v1/object/sign/sources/')) {
+    throw new Endgueltig('Unerlaubte Download-Adresse');
+  }
+  // Keine Weiterleitungen folgen: sonst ließe sich die Herkunftsprüfung über einen Redirect umgehen
+  const res = await fetch(u, { redirect: 'error', signal: AbortSignal.timeout(60_000) });
+  if (res.status === 400 || res.status === 404) throw new Endgueltig('Datei nicht mehr abrufbar – bitte erneut versuchen');
+  if (!res.ok) throw new Error(`Download: HTTP ${res.status}`);
+  const teile = [];
+  let groesse = 0;
+  for await (const teil of res.body) {
+    groesse += teil.length;
+    if (groesse > MAX_BYTES || groesse > erwarteteGroesse) throw new Endgueltig('Datei größer als angemeldet');
+    teile.push(teil);
+  }
+  return Buffer.concat(teile);
+}
+
+function lesenImKindprozess(typ, daten) {
+  return new Promise((resolve, reject) => {
+    // Leere Umgebung, und per Permission Model weder Dateien außerhalb des Codes (auch nicht /proc/1/environ des
+    // Workers mit dem DB-Passwort) noch Netz noch weitere Prozesse
+    kind = fork(new URL('./parser.js', import.meta.url), [], {
+      env: {},
+      execArgv: PARSER_ARGS,
+      serialization: 'advanced',
+      stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
+    });
+    const zeit = setTimeout(() => kind?.kill('SIGKILL'), 120_000);
+    let erledigt = false;
+    kind.once('message', (m) => {
+      erledigt = true;
+      if (m.fehler) reject(new Endgueltig('Dokument nicht lesbar'));
+      else resolve(m.seiten);
+    });
+    kind.once('exit', () => {
+      clearTimeout(zeit);
+      kind = null;
+      if (!erledigt) reject(new Endgueltig('Dokument nicht lesbar (Zeit- oder Speichergrenze)'));
+    });
+    kind.send({ typ, daten });
+  });
+}
+
+async function embeddings(texte) {
+  const vektoren = [];
+  for (let i = 0; i < texte.length; i += 16) {
+    const stapel = texte.slice(i, i + 16);
+    const res = await fetch(`${LLM_BASE_URL}/api/embed`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: EMBED_MODEL, input: stapel }),
+      signal: AbortSignal.timeout(300_000),
+    });
+    if (!res.ok) throw new Error(`Embeddings: HTTP ${res.status}`);
+    const { embeddings: e } = await res.json();
+    if (e?.length !== stapel.length || e.some((v) => v.length !== DIMENSIONEN)) {
+      throw new Error(`Embeddings: unerwartete Antwort (Modell ${EMBED_MODEL} mit ${DIMENSIONEN} Dimensionen?)`);
+    }
+    vektoren.push(...e);
+  }
+  return vektoren;
+}
+
+async function chunksErsetzen(quelle, chunks, vektoren) {
+  const c = await db.connect();
+  try {
+    await c.query('begin');
+    await c.query('delete from public.chunks where source_id = $1', [quelle.id]);
+    for (let i = 0; i < chunks.length; i += 200) {
+      const teil = chunks.slice(i, i + 200);
+      await c.query(
+        `insert into public.chunks (source_id, notebook_id, owner_id, chunk_index, page, content, embedding)
+         select $1, $2, $3, t.nr, t.seite, t.inhalt, t.vektor::extensions.vector
+         from unnest($4::int[], $5::int[], $6::text[], $7::text[]) as t(nr, seite, inhalt, vektor)`,
+        [
+          quelle.id, quelle.notebook_id, quelle.owner_id,
+          teil.map((_, j) => i + j),
+          teil.map((ch) => ch.seite),
+          teil.map((ch) => ch.text),
+          vektoren.slice(i, i + 200).map((v) => `[${v.join(',')}]`),
+        ],
+      );
+    }
+    await c.query("update public.sources set status = 'ready', error = null, updated_at = now() where id = $1", [quelle.id]);
+    await c.query('commit');
+  } catch (e) {
+    await c.query('rollback').catch(() => {});
+    throw e;
+  } finally {
+    c.release();
+  }
+}
+
+async function verarbeiten({ msg_id: msgId, read_ct: versuche, message }) {
+  const id = message?.source_id;
+  const archivieren = () => db.query('select pgmq.archive($1::text, $2::bigint)', [QUEUE, msgId]);
+  const { rows } = await db.query(
+    'select id, notebook_id, owner_id, mime_type, size_bytes, content_sha256 from public.sources where id = $1', [id]);
+  const quelle = rows[0];
+  if (!quelle) {
+    log('quelle_geloescht', { msg_id: msgId });
+    return archivieren();
+  }
+  // Abstürze (z. B. Speicher) erreichen keinen Fehlerpfad – deshalb vor der Arbeit zählen
+  if (versuche > MAX_VERSUCHE) {
+    await status(id, 'failed', 'Verarbeitung mehrfach abgebrochen');
+    log('aufgegeben', { source_id: id, versuche });
+    return archivieren();
+  }
+
+  const verlaengern = setInterval(() => {
+    db.query('select pgmq.set_vt($1::text, $2::bigint, $3::integer)', [QUEUE, msgId, VT_S]).catch((e) => log('verlaengern_fehlgeschlagen', { fehler: e.message }));
+  }, 60_000);
+  try {
+    await status(id, 'processing');
+    const daten = await laden(message.url, Number(quelle.size_bytes));
+    if (createHash('sha256').update(daten).digest('hex') !== quelle.content_sha256) {
+      throw new Endgueltig('Datei weicht von der geprüften ab');
+    }
+    const chunks = zerlegen(await lesenImKindprozess(quelle.mime_type, daten));
+    if (chunks.length === 0) throw new Endgueltig('Kein Text gefunden (gescanntes PDF?)');
+    if (chunks.length > MAX_CHUNKS) throw new Endgueltig(`Zu viel Text (mehr als ${MAX_CHUNKS} Abschnitte)`);
+    const vektoren = await embeddings(chunks.map((c) => c.text));
+    await chunksErsetzen(quelle, chunks, vektoren);
+    await archivieren();
+    log('fertig', { source_id: id, chunks: chunks.length });
+  } catch (e) {
+    // Beim Beenden (SIGTERM) bricht der Kindprozess ab – das ist kein Fehler der Quelle; die Nachricht ist freigegeben
+    if (stopp) return;
+    if (e instanceof Endgueltig || versuche >= MAX_VERSUCHE) {
+      await status(id, 'failed', e instanceof Endgueltig ? e.message : 'Verarbeitung fehlgeschlagen');
+      await archivieren();
+      log('fehlgeschlagen', { source_id: id, versuche, fehler: e.message });
+    } else {
+      // Vorübergehend (LLM/Netz): Nachricht kommt nach Ablauf der Sichtbarkeit erneut
+      log('neuer_versuch_spaeter', { source_id: id, versuche, fehler: e.message });
+    }
+  } finally {
+    clearInterval(verlaengern);
+  }
+}
+
+log('gestartet', { llm: new URL(LLM_BASE_URL).host, modell: EMBED_MODEL });
+while (!stopp) {
+  try {
+    const { rows } = await db.query('select msg_id, read_ct, message from pgmq.read($1::text, $2::integer, 1)', [QUEUE, VT_S]);
+    if (rows.length === 0) {
+      await new Promise((r) => setTimeout(r, 1000));
+      continue;
+    }
+    aktuelleNachricht = rows[0].msg_id;
+    await verarbeiten(rows[0]);
+  } catch (e) {
+    log('fehler', { fehler: e.message });
+    await new Promise((r) => setTimeout(r, 5000));
+  } finally {
+    aktuelleNachricht = null;
+  }
+}

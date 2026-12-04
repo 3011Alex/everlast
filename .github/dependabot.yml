@@ -26,10 +26,10 @@ updates:
     commit-message:
       prefix: "deps"
 
-  # Basis-Images im Dockerfile (per Digest gepinnt). Das Caddy-Image steht in HCL und wird manuell
-  # aktualisiert (Runbook release.md).
+  # Basis-Images in den Dockerfiles (per Digest gepinnt). Das Caddy-Image steht in HCL und wird manuell
+  # aktualisiert (Runbook release.md). Deno-Abhängigkeiten der Edge Function kennt Dependabot nicht (ADR 0005).
   - package-ecosystem: docker
-    directory: /apps/web
+    directories: [/apps/web, /apps/worker]
     schedule:
       interval: weekly
     cooldown:

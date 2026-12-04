@@ -40,8 +40,14 @@ provider "docker" {
 module "stack" {
   source = "../../modules/local-stack"
 
-  colors        = var.colors
+  colors        = { for farbe, c in var.colors : farbe => { image = c.image, env = c.env } }
   active_color  = var.active_color
   preview_color = var.preview_color
   runtime_dir   = "${path.root}/.runtime"
+
+  worker_image       = var.worker_image
+  worker_count       = var.worker_count
+  worker_db_password = var.worker_db_password
+  llm_base_url       = var.llm_base_url
+  embed_model        = var.embed_model
 }

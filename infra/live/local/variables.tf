@@ -7,9 +7,11 @@ variable "state_passphrase" {
 # Die folgenden Werte schreibt scripts/release.sh in release.auto.tfvars.json (gitignored), damit ein späteres
 # `make up` den Release-Stand nicht zurückdreht.
 variable "colors" {
+  # worker_image: mit welchem Worker die Farbe released wurde – nur für rollback.sh, der Stack nutzt worker_image
   type = map(object({
-    image = string
-    env   = map(string)
+    image        = string
+    env          = map(string)
+    worker_image = optional(string)
   }))
   default = {}
 }
@@ -22,4 +24,32 @@ variable "active_color" {
 variable "preview_color" {
   type    = string
   default = null
+}
+
+variable "worker_image" {
+  type    = string
+  default = null
+}
+
+variable "worker_count" {
+  type    = number
+  default = 1
+}
+
+variable "worker_db_password" {
+  description = "Setzt scripts/tofu.sh aus .runtime/worker-db-passwort."
+  type        = string
+  sensitive   = true
+}
+
+# LLM: Standard ist der lokale Ollama-Container (Etappe 4c). Abweichend (Fake in CI, eigener Server) in einer
+# gitignorierten llm.auto.tfvars(.json) setzen – Adressen aus dem Heimnetz gehören nie ins Repo.
+variable "llm_base_url" {
+  type    = string
+  default = "http://everlast-ollama:11434"
+}
+
+variable "embed_model" {
+  type    = string
+  default = "bge-m3"
 }

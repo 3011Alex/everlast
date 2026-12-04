@@ -46,3 +46,38 @@ variable "runtime_dir" {
   description = "Verzeichnis für generierte Laufzeitdateien (Caddyfile); gitignored."
   type        = string
 }
+
+# ── Ingest-Worker ─────────────────────────────────────────────────────────────────────────────────
+variable "worker_image" {
+  description = "Image des Ingest-Workers (null = kein Worker). Nicht blue/green: muss mit beiden App-Versionen laufen."
+  type        = string
+  default     = null
+}
+
+variable "worker_count" {
+  description = "Anzahl Worker-Container; pgmq verteilt die Nachrichten (horizontal skalierbar)."
+  type        = number
+  default     = 1
+
+  validation {
+    condition     = var.worker_count >= 0 && var.worker_count <= 16
+    error_message = "worker_count: 0 bis 16."
+  }
+}
+
+variable "worker_db_password" {
+  description = "Login-Passwort der Rolle ingest_worker (setzt scripts/worker-passwort.sh in der Datenbank)."
+  type        = string
+  sensitive   = true
+}
+
+variable "llm_base_url" {
+  description = "Ollama-kompatible API für Embeddings (und später Chat): lokaler Container, Fake (CI) oder extern."
+  type        = string
+}
+
+variable "embed_model" {
+  description = "Embedding-Modell; muss 1024 Dimensionen liefern. Wechsel = alle Quellen neu verarbeiten."
+  type        = string
+  default     = "bge-m3"
+}

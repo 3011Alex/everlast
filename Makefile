@@ -4,7 +4,7 @@ SHELL := /usr/bin/env bash
 # Dienste der lokalen Supabase, die das Projekt nicht braucht (weniger Ressourcen, weniger Angriffsfläche)
 SUPABASE_EXCLUDE := realtime,imgproxy,logflare,vector,supavisor
 
-.PHONY: help doctor scan db-up db-down db-reset test-db lint-migrations up down release rollback smoke e2e
+.PHONY: help doctor scan db-up db-down db-reset test-db test-ingest lint-migrations up down fake-llm release rollback smoke e2e
 
 help: ## Diese Übersicht
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*## "}{printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
@@ -32,11 +32,17 @@ test-db: ## DB-Invarianten (pgTAP), RLS mit echten Tokens, Migrations-Parität i
 	bash scripts/db-parity.sh
 	bash scripts/db-parity.sh --selbsttest
 
+test-ingest: ## Ingest: Edge Function (Deno + echte Tokens) und Worker gegen DB/Storage mit Fake-LLM
+	bash scripts/test-ingest.sh
+
 lint-migrations: ## Migrationen auf gefährliche Muster prüfen (Sperren, Datenverlust)
 	pnpm exec squawk supabase/migrations/*.sql
 
 up: ## Lokalen Stack starten (letzter Release-Stand; beim ersten Mal: Release von HEAD) → http://notebook.localhost:8080
-	@if jq -e .active_color infra/live/local/release.auto.tfvars.json >/dev/null 2>&1; then bash scripts/tofu.sh apply -input=false -auto-approve; 	else bash scripts/release.sh; fi
+	@if jq -e .active_color infra/live/local/release.auto.tfvars.json >/dev/null 2>&1; then bash scripts/worker-passwort.sh && bash scripts/tofu.sh apply -input=false -auto-approve; 	else bash scripts/release.sh; fi
+
+fake-llm: ## Test-Double statt Ollama starten und den Stack darauf umstellen (danach make up)
+	bash scripts/fake-llm.sh
 
 down: ## Lokalen Stack samt Release-Stand entfernen (Supabase läuft weiter: make db-down)
 	bash scripts/tofu.sh destroy -input=false -auto-approve

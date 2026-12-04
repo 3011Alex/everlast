@@ -3,12 +3,13 @@
 #   1. Erstes Release (blau)
 #   2. Zweites Release (grün) unter paralleler Last: 0 fehlgeschlagene Requests, genau ein Farbwechsel,
 #      blau unangetastet
-#   3. Rollback unter Last: 0 Fehler, zurück auf blau
+#   3. Rollback unter Last: 0 Fehler, zurück auf blau, Worker auf dem Image von blau
 #   4. Drift: Container am IaC vorbei gelöscht → plan erkennt es → apply behebt es
 #   5. Gate-Negativtest: falsche Konfiguration scheitert am Health-Gate, aktive Farbe bleibt, Stand wiederhergestellt
 #   6. Vorprüfung: Stand passt nicht zum Stack (abgebrochenes Release) → Release bricht ab, nichts geändert
 #   7. Schutzprüfung: Plan, der die aktive Farbe ändern würde, wird abgelehnt
 # Beide Releases nutzen dasselbe Image (CI kennt nur einen Commit) – geprüft wird der Mechanismus.
+# Jedes Release-Gate 2 (smoke.sh) prüft dabei auch den Ingest Ende zu Ende (Edge Function → Queue → Worker).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/release-lib.sh
@@ -69,9 +70,11 @@ last_pruefen() {
   done
 }
 
-schritt "Ausgangslage: Stack leer"
+schritt "Ausgangslage: Stack leer, Fake-LLM statt Ollama"
 bash scripts/tofu.sh destroy -input=false -auto-approve >/dev/null
 rm -f "$STAND"
+# Deterministisches Test-Double statt echtem Modell (Gate 2 verarbeitet eine Quelle)
+bash scripts/fake-llm.sh >/dev/null
 
 schritt "1. Erstes Release"
 bash scripts/release.sh
@@ -86,10 +89,15 @@ last_pruefen blue green
 [ "$(container_id blue)" = "$blau_vorher" ] || fehler "Release hat die aktive Farbe (blau) ersetzt"
 idempotent "zweitem Release"
 
-schritt "3. Rollback unter Last"
+schritt "3. Rollback unter Last, Worker zurück auf das Image der Ziel-Farbe"
+# Beide Releases nutzen dasselbe Worker-Image – für den Nachweis bekommt blau ein eigenes Tag
+docker tag "$(jq -r .worker_image <<<"$(stand_lesen)")" everlast-worker:e2e-vorher
+stand_schreiben "$(jq '.colors.blue.worker_image = "everlast-worker:e2e-vorher"' <<<"$(stand_lesen)")"
 last_start
 bash scripts/rollback.sh
 last_pruefen green blue "$(date +%s.%N)"
+[ "$(docker inspect -f '{{.Config.Image}}' everlast-worker-1)" = everlast-worker:e2e-vorher ] \
+  || fehler "Worker läuft nach dem Rollback nicht mit dem Image der Ziel-Farbe"
 idempotent "Rollback"
 
 schritt "4. Drift: Preview-Container am IaC vorbei gelöscht"
