@@ -37,7 +37,10 @@ export function promptBauen({ frage, treffer, titel, verlauf = [] }) {
   return nachrichten;
 }
 
-// Zitate [n] aus der Antwort: nur Nummern, die es gibt (1..k), jede einmal, in der Reihenfolge des Auftretens
+// Zitate [n] aus der Antwort: nur Nummern, die es gibt (1..k), jede einmal, in der Reihenfolge des Auftretens.
+// auszug: der zitierte Abschnitt als Momentaufnahme – so lässt sich jede Aussage am Text nachprüfen, auch wenn die
+// Quelle später neu verarbeitet wird.
+const MAX_AUSZUG = 1200;
 export function zitateAuswerten(antwort, treffer, titel) {
   const gesehen = new Set();
   const zitate = [];
@@ -46,7 +49,10 @@ export function zitateAuswerten(antwort, treffer, titel) {
     if (n < 1 || n > treffer.length || gesehen.has(n)) continue;
     gesehen.add(n);
     const t = treffer[n - 1];
-    zitate.push({ n, source_id: t.source_id, page: t.page ?? null, titel: titel.get(t.source_id) ?? 'Quelle' });
+    zitate.push({
+      n, source_id: t.source_id, page: t.page ?? null, titel: titel.get(t.source_id) ?? 'Quelle',
+      auszug: String(t.content).slice(0, MAX_AUSZUG),
+    });
   }
   return zitate;
 }

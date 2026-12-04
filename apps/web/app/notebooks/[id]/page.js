@@ -1,6 +1,7 @@
 import { notFound, redirect } from 'next/navigation';
 import { supabase, UUID } from '../../../lib/supabase.js';
 import Kopf from '../../kopf.js';
+import Zitat from '../../zitat.js';
 import Ansicht from './ansicht.js';
 import Chat from './chat.js';
 
@@ -65,7 +66,7 @@ export default async function Notebook({ params, searchParams }) {
             {n.citations.length > 0 && (
               <ol className="zitate" data-zitate>
                 {n.citations.map((z) => (
-                  <li key={z.n}><b>[{z.n}]</b> {z.titel}{z.page ? `, S. ${z.page}` : ''}</li>
+                  <li key={z.n}><Zitat z={z} /></li>
                 ))}
               </ol>
             )}

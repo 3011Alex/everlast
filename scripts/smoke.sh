@@ -60,7 +60,8 @@ node scripts/session-ablaufen.mjs pruefen "$tmp/jar" || fehler "Smoke: abgelaufe
 
 # Ingest Ende zu Ende: hochladen (Edge Function prüft und reiht ein) → Worker verarbeitet → bereit → löschen
 notebook_id=$(grep -o "href=\"/notebooks/[0-9a-f-]*\">$titel<" "$tmp/body" | grep -o '[0-9a-f-]\{36\}')
-printf 'Smoke-Quelle %s: Der Leuchtturm von Westerhever steht seit 1908 auf einer Warft.\n' "$RANDOM" >"$tmp/quelle.txt"
+kennung="Smoke-Quelle $RANDOM"
+printf '%s: Der Leuchtturm von Westerhever steht seit 1908 auf einer Warft.\n' "$kennung" >"$tmp/quelle.txt"
 erwarte "$(anfrage -F "datei=@$tmp/quelle.txt;type=text/plain" "$basis/notebooks/$notebook_id/quellen")" \
   "303 $basis/notebooks/$notebook_id" "Quelle hochladen"
 for _ in $(seq 1 60); do
@@ -96,6 +97,16 @@ if grep -q everlast-fake-llm "$LIVE/llm.auto.tfvars.json" 2>/dev/null; then
 fi
 erwarte "$(anfrage "$basis/notebooks/$notebook_id")" "200 " "Notebook mit Verlauf"
 grep -q 'data-rolle="assistant"' "$tmp/body" || fehler "Smoke: Antwort nicht im Verlauf gespeichert"
+if grep -q everlast-fake-llm "$LIVE/llm.auto.tfvars.json" 2>/dev/null; then
+  grep -q "<blockquote>$kennung:" "$tmp/body" || fehler "Smoke: Zitat ohne Auszug des zitierten Abschnitts"
+fi
+
+# Originaldatei hinter dem Zitat-Link: nur die eigene, Text nie als HTML
+datei() { curl_lokal -sS --max-time 10 -b "$tmp/jar" -o "$tmp/datei" -w '%{http_code} %{content_type}' "$@"; }
+erwarte "$(datei "$basis/quellen/$quelle_id/datei")" "200 text/plain; charset=utf-8" "Originaldatei der Quelle"
+cmp -s "$tmp/datei" "$tmp/quelle.txt" || fehler "Smoke: Originaldatei weicht von der hochgeladenen ab"
+erwarte "$(datei "$basis/quellen/$(cat /proc/sys/kernel/random/uuid)/datei" | cut -d' ' -f1)" 404 \
+  "Originaldatei einer unbekannten Quelle"
 
 erwarte "$(anfrage -X POST "$basis/quellen/$quelle_id/loeschen")" "303 $basis/notebooks/$notebook_id?ansicht=quellen" "Quelle löschen"
 objekte=$(curl -fsS -H @"$tmp/admin" -H 'Content-Type: application/json' -d "{\"prefix\": \"$nutzer_id/\"}" \

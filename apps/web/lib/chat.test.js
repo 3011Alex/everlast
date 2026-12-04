@@ -67,9 +67,14 @@ describe('zitateAuswerten', () => {
   test('nur vorhandene Nummern, jede einmal, in Reihenfolge des Auftretens', () => {
     const z = zitateAuswerten('Siehe [2] und [1], nochmals [2], erfunden [7] und [0].', treffer, titel);
     expect(z).toEqual([
-      { n: 2, source_id: 'q2', page: null, titel: 'Watt' },
-      { n: 1, source_id: 'q1', page: 3, titel: 'Deiche' },
+      { n: 2, source_id: 'q2', page: null, titel: 'Watt', auszug: 'Das Watt fällt bei Ebbe trocken.' },
+      { n: 1, source_id: 'q1', page: 3, titel: 'Deiche', auszug: 'Deiche schützen das Land vor Sturmfluten.' },
     ]);
+  });
+
+  test('Auszug ist begrenzt', () => {
+    const lang = [{ source_id: 'q1', page: null, content: 'x'.repeat(5000) }];
+    expect(zitateAuswerten('[1]', lang, titel)[0].auszug).toHaveLength(1200);
   });
 
   test('ohne Zitate: leer', () => {
