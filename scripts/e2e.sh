@@ -7,7 +7,8 @@
 #   4. Drift: Container am IaC vorbei gelöscht → plan erkennt es → apply behebt es
 #   5. Gate-Negativtest: falsche Konfiguration scheitert am Health-Gate, aktive Farbe bleibt, Stand wiederhergestellt
 #   6. Vorprüfung: Stand passt nicht zum Stack (abgebrochenes Release) → Release bricht ab, nichts geändert
-#   7. Schutzprüfung: Plan, der die aktive Farbe ändern würde, wird abgelehnt
+#   7. Schutzprüfung: Plan, der die aktive Farbe oder ihre Route ändern würde, wird abgelehnt
+#   8. Routen-Datei am IaC vorbei geändert → Vorprüfung bricht ab, -replace behebt es
 # Beide Releases nutzen dasselbe Image (CI kennt nur einen Commit) – geprüft wird der Mechanismus.
 # Jedes Release-Gate 2 (smoke.sh) prüft dabei auch den Ingest Ende zu Ende (Edge Function → Queue → Worker).
 set -euo pipefail
@@ -35,8 +36,8 @@ last_start() {
     LAST_PIDS+=($!)
   done
   # Ein langsamer Request (Upload über ~60 s) überspannt beim Rollback den Umschaltmoment: Er muss vollständig
-  # beantwortet werden, obwohl Caddy mitten darin die Konfiguration wechselt. Antwort: 303 (Login ohne gültige
-  # Daten). Die Endzeit belegt, dass er nach dem Umschalten noch länger als grace_period (10 s) offen war.
+  # beantwortet werden, obwohl mitten darin die Route wechselt. Antwort: 303 (Login ohne gültige Daten). Die
+  # Endzeit belegt, dass er nach dem Umschalten noch offen war.
   ( head -c 61440 /dev/zero | tr '\0' a \
       | curl_lokal -s -o /dev/null -w '%{http_code}' --max-time 120 --limit-rate 1k --data-binary @- \
           -H 'Content-Type: application/x-www-form-urlencoded' http://notebook.localhost/auth/login \
@@ -46,8 +47,8 @@ last_start() {
   sleep 2
 }
 # $1 = Farbe vorher, $2 = Farbe nachher. Jede Schleife muss genau einen Wechsel sehen, keine einzige Fehlantwort.
-# $3 (optional) = Zeitpunkt nach dem Umschalten: Der langsame Request muss mehr als grace_period + 2 s danach
-# geendet haben – sonst sagt er nichts darüber, ob Caddy offene Requests nach grace_period abbricht.
+# $3 (optional) = Zeitpunkt nach dem Umschalten: Der langsame Request muss danach geendet haben – sonst hat er den
+# Umschaltmoment nicht überspannt.
 last_pruefen() {
   sleep 3; touch "$LAST_DIR/stop"; wait "${LAST_PIDS[@]}"; LAST_PIDS=()
   local gesamt fehlerhaft log folge
@@ -64,8 +65,8 @@ last_pruefen() {
     local abstand
     abstand=$(awk -v ende="$(cat "$LAST_DIR/langsam.ende")" -v um="$3" 'BEGIN { printf "%.1f", ende - um }')
     echo "   langsamer Request endete $abstand s nach dem Umschalten"
-    awk -v a="$abstand" 'BEGIN { exit !(a > 12) }' \
-      || fehler "langsamer Request endete zu früh nach dem Umschalten ($abstand s ≤ 12 s) – Nachweis ohne Aussage"
+    awk -v a="$abstand" 'BEGIN { exit !(a > 0) }' \
+      || fehler "langsamer Request endete vor dem Umschalten ($abstand s) – Nachweis ohne Aussage"
   fi
   for log in "$LAST_DIR"/schleife-*.log; do
     folge=$(awk '{print $1}' "$log" | uniq | paste -sd' ')
@@ -139,6 +140,25 @@ rc=0; anwenden blue 2>/dev/null || rc=$?
 stand_schreiben "$stand_vorher"
 [ "$rc" = 11 ] || fehler "Schutzprüfung hätte den Plan ablehnen müssen (Code 11), Code war $rc"
 [ "$(container_id blue)" = "$blau_vorher" ] || fehler "Schutzprüfung: aktive Farbe wurde ersetzt"
+# Auch die Route der aktiven Farbe ändert sich nur beim Umschalten (geschützt = „alle“)
+stand_schreiben "$(jq '.active_color = "green" | .preview_color = "blue"' <<<"$stand_vorher")"
+rc=0; anwenden blue 2>/dev/null || rc=$?
+stand_schreiben "$stand_vorher"
+[ "$rc" = 11 ] || fehler "Schutzprüfung hätte das Umbiegen der aktiven Route ablehnen müssen (Code 11), Code war $rc"
+farbe_pruefen blue
 idempotent "Schutzprüfung"
 
-echo "ok – Release, Umschalten ohne Fehler, Rollback, Drift, Gate-Negativtest, Vor- und Schutzprüfung nachgewiesen"
+schritt "8. Vorprüfung: Routen-Datei am IaC vorbei geändert"
+# Den Inhalt sieht der Plan nicht – die Vorprüfung vergleicht ihn mit dem Stand. Die Preview-Route, damit der
+# Verkehr auf notebook.localhost unberührt bleibt.
+printf blue >"$LIVE/.runtime/caddy/preview"
+rc=0; bash scripts/release.sh 2>"$LAST_DIR/route.err" || rc=$?
+[ "$rc" = 6 ] && grep -q 'Route „preview“' "$LAST_DIR/route.err" \
+  || { cat "$LAST_DIR/route.err" >&2; fehler "Release hätte an der Routen-Prüfung (Exit 6) scheitern müssen, Exit war $rc"; }
+[ "$(container_id blue)" = "$blau_vorher" ] || fehler "Routen-Prüfung: aktive Farbe wurde ersetzt"
+bash scripts/tofu.sh apply -input=false -auto-approve -replace='module.stack.terraform_data.route["preview"]' >/dev/null
+[ "$(jq -r .color <<<"$(curl_lokal -fsS --max-time 5 http://preview.notebook.localhost/api/health)")" = green ] \
+  || fehler "Preview-Route nach -replace nicht wiederhergestellt"
+idempotent "Routen-Behebung"
+
+echo "ok – Release, Umschalten ohne Fehler, Rollback, Drift, Gate-Negativtest, Vor-, Schutz- und Routen-Prüfung nachgewiesen"

@@ -56,23 +56,37 @@ resource "local_file" "caddyfile" {
   filename             = "${var.runtime_dir}/caddy/Caddyfile"
   file_permission      = "0644"
   directory_permission = "0755"
-  content = templatefile("${path.module}/Caddyfile.tftpl", {
-    active  = var.active_color
-    preview = var.preview_color
-  })
+  content              = file("${path.module}/Caddyfile.tftpl")
+}
+
+# Umschalten = Routen-Datei ersetzen, kein Caddy-Reload (Caddy liest sie je Request, siehe Caddyfile.tftpl).
+# Atomar per rename im gemounteten Verzeichnis – local_file schriebe per Löschen/Truncate, ein Request genau
+# dazwischen bekäme 502. Inhalt bewusst nicht in den Triggern (zur Plan-Zeit gelesen → Plan nie leer); eine von
+# Hand geänderte Datei erkennt stattdessen die Vorprüfung der Release-Skripte (release-lib.sh).
+resource "terraform_data" "route" {
+  for_each = { aktiv = var.active_color, preview = var.preview_color }
+
+  triggers_replace = [each.value] # Dateien liegen auf dem Host, überleben also auch einen neuen Caddy-Container
+
+  provisioner "local-exec" {
+    environment = {
+      DATEI = "${abspath(dirname(local_file.caddyfile.filename))}/${each.key}"
+      FARBE = each.value == null ? "" : each.value
+    }
+    command = "umask 022 && printf %s \"$FARBE\" >\"$DATEI.tmp\" && chmod 644 \"$DATEI.tmp\" && mv -f \"$DATEI.tmp\" \"$DATEI\""
+  }
+
+  depends_on = [docker_container.web]
 
   lifecycle {
     precondition {
-      condition = alltrue([
-        for c in [var.active_color, var.preview_color] : c == null || contains(keys(var.colors), coalesce(c, "-"))
-      ])
+      condition     = each.value == null || contains(keys(var.colors), coalesce(each.value, "-"))
       error_message = "active_color und preview_color müssen auf laufende Farben zeigen (oder null sein)."
     }
   }
 }
 
-# Der Container hängt nicht von Releases ab und wird beim Umschalten nie ersetzt; nur seine Konfiguration
-# (Verzeichnis-Mount) ändert sich und wird per Reload übernommen.
+# Der Container hängt nicht von Releases ab und wird beim Umschalten nie ersetzt oder neu geladen.
 resource "docker_container" "caddy" {
   name    = "everlast-caddy"
   image   = var.caddy_image
@@ -114,6 +128,7 @@ resource "docker_container" "caddy" {
 # Neue Konfiguration ohne Neustart übernehmen (Admin-API nur im Container erreichbar)
 resource "terraform_data" "caddy_reload" {
   triggers_replace = [sha256(local_file.caddyfile.content), docker_container.caddy.id]
+  depends_on       = [terraform_data.route] # erst die Routen, dann die Konfiguration, die sie liest
 
   provisioner "local-exec" {
     command = <<-EOT
