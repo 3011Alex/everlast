@@ -54,7 +54,7 @@ run "haertung" {
     error_message = "Datenträger verschlüsselt"
   }
 
-  # Kein einziger Ingress: weder eigene Regeln noch Inline-Regeln in der Security Group
+  # Kein Ingress in der Security Group (eigene aws_vpc_security_group_ingress_rule gibt es im Modul nicht)
   assert {
     condition     = length(aws_security_group.worker.ingress) == 0
     error_message = "Security Group ohne Ingress"
@@ -65,7 +65,7 @@ run "haertung" {
     error_message = "Egress nur 80, 443, 5432"
   }
 
-  # Die Instanz liest nur ihre eigenen Parameter, nicht die anderer Umgebungen
+  # Die Inline-Policy nennt nur den eigenen Pfad (die Core-Policy erlaubt mehr, s. main.tf; ein Konto je Umgebung)
   assert {
     condition = alltrue([for r in jsondecode(aws_iam_role_policy.parameter.policy).Statement[0].Resource :
     endswith(r, ":parameter/everlast/dev/worker") || endswith(r, ":parameter/everlast/dev/worker/*")])
@@ -73,8 +73,16 @@ run "haertung" {
   }
 
   assert {
-    condition     = alltrue([for p in aws_ssm_parameter.worker : p.type == "SecureString" && p.key_id == aws_kms_key.worker.arn])
-    error_message = "Parameter verschlüsselt, mit dem eigenen Schlüssel"
+    condition = (
+      aws_autoscaling_group.worker.instance_refresh[0].preferences[0].auto_rollback &&
+      aws_autoscaling_group.worker.instance_refresh[0].preferences[0].min_healthy_percentage == 100
+    )
+    error_message = "Refresh: erst neue Instanzen starten, bei Fehlschlag zurückrollen"
+  }
+
+  assert {
+    condition     = endswith(jsondecode(aws_iam_role_policy.parameter.policy).Statement[2].Resource, ":autoScalingGroupName/everlast-dev-worker")
+    error_message = "Gesundheitsmeldung nur an die eigene Auto Scaling Group"
   }
 
   assert {
@@ -100,7 +108,7 @@ run "haertung" {
   }
 
   assert {
-    condition     = strcontains(local.user_data, "pruefen.sh && systemctl daemon-reload && systemctl enable --now everlast-worker.service || systemctl poweroff")
+    condition     = strcontains(local.user_data, "if /usr/local/sbin/harden.sh && /usr/local/sbin/pruefen.sh; then") && strcontains(local.user_data, "else systemctl poweroff; fi")
     error_message = "Worker startet erst nach Härtung und Prüfung, sonst fährt die Instanz herunter"
   }
 
@@ -111,8 +119,8 @@ run "haertung" {
   }
 
   assert {
-    condition     = length(local.user_data) < 16384
-    error_message = "user_data unter 16 KB (Grenze von EC2)"
+    condition     = length(base64gzip(local.user_data)) * 3 / 4 < 16384
+    error_message = "user_data (komprimiert, in Bytes) unter 16 KB (Grenze von EC2)"
   }
 
   assert {

@@ -5,7 +5,7 @@
 
 locals {
   ssm_pfad = "/${var.name}/${var.umgebung}/worker"
-  # Laufzeit-Konfiguration des Workers (wie lokal, ADR 0005); Werte setzt das Runbook, nie OpenTofu
+  # Laufzeit-Konfiguration des Workers (wie lokal, ADR 0005). Anlegen und Werte setzen nur per Runbook, nie OpenTofu
   parameter = ["PGHOST", "PGPORT", "PGDATABASE", "PGUSER", "PGPASSWORD", "LLM_BASE_URL", "EMBED_MODEL",
   "STORAGE_ORIGIN", "SENTRY_DSN", "SUPABASE_CA_B64"]
   user_data = templatefile("${path.module}/cloud-init.yaml.tftpl", {
@@ -54,19 +54,8 @@ resource "aws_kms_alias" "worker" {
 }
 
 # ── Konfiguration und Geheimnisse ────────────────────────────────────────────────────────────────
-# OpenTofu legt nur die Parameter an; die Werte (DB-Passwort u. a.) setzt das Runbook per CLI. So stehen sie nie
-# im State – ignore_changes verhindert, dass der nächste Apply sie zurücksetzt.
-resource "aws_ssm_parameter" "worker" {
-  for_each = toset(local.parameter)
-  name     = "${local.ssm_pfad}/${each.key}"
-  type     = "SecureString"
-  key_id   = aws_kms_key.worker.arn
-  value    = "noch-nicht-gesetzt"
-
-  lifecycle {
-    ignore_changes = [value]
-  }
-}
+# Die SSM-Parameter (local.parameter) legt das Runbook an, nicht OpenTofu: Verwaltete SecureStrings liest der
+# Provider beim Refresh entschlüsselt in den State, auch mit ignore_changes. Rechte und Schlüssel gelten pro Pfad.
 
 # ── Rechte der Instanz ───────────────────────────────────────────────────────────────────────────
 resource "aws_iam_role" "worker" {
@@ -81,6 +70,8 @@ resource "aws_iam_role" "worker" {
   })
 }
 
+# Die Core-Policy erlaubt auch ssm:GetParameter(s) auf alle Parameter des Kontos. Das ist hinnehmbar, weil jede
+# Umgebung ein eigenes Konto hat; entschlüsseln kann die Instanz ohnehin nur mit ihrem eigenen Schlüssel.
 resource "aws_iam_role_policy_attachment" "ssm" {
   role       = aws_iam_role.worker.name
   policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore" # Session Manager statt SSH
@@ -102,6 +93,12 @@ resource "aws_iam_role_policy" "parameter" {
         Action    = "kms:Decrypt"
         Resource  = aws_kms_key.worker.arn
         Condition = { StringEquals = { "kms:ViaService" = "ssm.${var.region}.amazonaws.com" } }
+      },
+      {
+        # Gesundheitsmeldung (cloud-init.yaml.tftpl): nur an die eigene Auto Scaling Group
+        Effect   = "Allow"
+        Action   = "autoscaling:SetInstanceHealth"
+        Resource = "arn:aws:autoscaling:${var.region}:${var.konto_id}:autoScalingGroup:*:autoScalingGroupName/${var.name}-${var.umgebung}-worker"
       },
     ]
   })
@@ -140,7 +137,7 @@ resource "aws_launch_template" "worker" {
   image_id               = "resolve:ssm:/aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id"
   instance_type          = var.instance_type
   update_default_version = true
-  user_data              = base64encode(local.user_data)
+  user_data              = base64gzip(local.user_data) # cloud-init erkennt gzip; Grenze sind 16 KB Bytes
 
   iam_instance_profile {
     arn = aws_iam_instance_profile.worker.arn
@@ -184,7 +181,9 @@ resource "aws_launch_template" "worker" {
 }
 
 # Feste Größe: Skalierung nach Queue-Tiefe ist der nächste Schritt (docs/scaling.md). Instance Refresh tauscht
-# bei neuem Launch-Template (neues Image) rollierend; der Worker gibt beim Stoppen seine Nachricht frei (pgmq).
+# bei neuem Launch-Template (neues Image) rollierend: erst neue Instanzen, dann die alten beenden (100–200 %). Melden
+# sich neue als ungesund (Gesundheitsmeldung in cloud-init.yaml.tftpl), scheitert der Refresh und rollt zurück.
+# Der Worker gibt beim Stoppen seine Nachricht frei (pgmq).
 resource "aws_autoscaling_group" "worker" {
   name                = "${var.name}-${var.umgebung}-worker"
   min_size            = var.anzahl
@@ -192,7 +191,9 @@ resource "aws_autoscaling_group" "worker" {
   desired_capacity    = var.anzahl
   vpc_zone_identifier = var.subnet_ids
   health_check_type   = "EC2"
-  enabled_metrics     = ["GroupInServiceInstances", "GroupDesiredCapacity"]
+  # Meldungen der Instanz zählen erst nach dem Start (Timer: 5 Minuten, dann drei Fehlversuche)
+  health_check_grace_period = 300
+  enabled_metrics           = ["GroupInServiceInstances", "GroupDesiredCapacity"]
 
   launch_template {
     id      = aws_launch_template.worker.id
@@ -202,14 +203,17 @@ resource "aws_autoscaling_group" "worker" {
   instance_refresh {
     strategy = "Rolling"
     preferences {
-      min_healthy_percentage = 50
+      min_healthy_percentage = 100
+      max_healthy_percentage = 200
+      instance_warmup        = 600 # länger als bis zur ersten möglichen Meldung „ungesund“ (~8 Minuten)
+      auto_rollback          = true
     }
   }
 }
 
 # ── Alarm: weniger Worker als gewünscht ──────────────────────────────────────────────────────────
-# Erfasst auch eine dauerhaft scheiternde Härtung, sofern die Ersatzschleife die Zahl lange genug unter das Soll
-# drückt. Zuverlässiger wäre ein Alarm auf das Alter der ältesten Nachricht in der Queue (docs/scaling.md).
+# Erfasst auch dauerhaft scheiternde Instanzen (Härtung, Worker), sofern die Ersatzschleife die Zahl lange genug
+# unter das Soll drückt. Zuverlässiger wäre ein Alarm auf das Alter der ältesten Nachricht in der Queue (docs/scaling.md).
 resource "aws_sns_topic" "alarm" {
   name              = "${var.name}-${var.umgebung}-worker-alarm"
   kms_master_key_id = aws_kms_key.worker.arn

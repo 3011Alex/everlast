@@ -1,5 +1,5 @@
 # Next.js-App auf Vercel. Deployments kommen aus CI (vercel deploy --prod --skip-domain → Gate → vercel promote,
-# ADR 0002), nicht aus einer Git-Verknüpfung – so bleibt das Release-Gate vor jedem Produktiv-Traffic.
+# ADR 0004), nicht aus einer Git-Verknüpfung – so bleibt das Release-Gate vor jedem Produktiv-Traffic.
 resource "vercel_project" "app" {
   name           = "everlast-${var.umgebung}"
   team_id        = var.team_id
@@ -14,6 +14,9 @@ resource "vercel_project" "app" {
   vercel_authentication = {
     deployment_type = "standard_protection"
   }
+  # Das Gate (Smoke-Test) erreicht das noch nicht beförderte Deployment nur über seine geschützte *.vercel.app-URL:
+  # mit dem Header x-vercel-protection-bypass. Das Secret steht im State und kommt als CI-Secret ins Gate.
+  protection_bypass_for_automation = true
 }
 
 resource "vercel_project_domain" "app" {
@@ -29,6 +32,7 @@ locals {
     {
       SUPABASE_URL       = var.supabase_url
       LLM_BASE_URL       = var.llm_base_url
+      EMBED_BASE_URL     = var.llm_base_url # wie lokal: Embedding und Chat am selben Endpunkt
       CHAT_MODEL         = var.chat_model
       EMBED_MODEL        = var.embed_model
       SENTRY_ENVIRONMENT = var.umgebung

@@ -1,6 +1,6 @@
 # Umgebung dev: nur geplant, nie angewendet (ADR 0008). Alle Werte in dev.auto.tfvars (gitignored) bzw. für den
-# Plan ohne Konto in beispiel.tfvars. Zugangsdaten nie in Dateien: AWS per OIDC-Rolle (infra.yml), die übrigen
-# Provider lesen CLOUDFLARE_API_TOKEN, VERCEL_API_TOKEN und SUPABASE_ACCESS_TOKEN aus der Umgebung.
+# Plan ohne Konto in beispiel.tfvars. Zugangsdaten nie in Dateien: AWS per aws sso login (Runbook erster-apply), die
+# übrigen Provider lesen CLOUDFLARE_API_TOKEN, VERCEL_API_TOKEN und SUPABASE_ACCESS_TOKEN aus der Umgebung.
 terraform {
   required_version = ">= 1.10"
 
@@ -65,6 +65,7 @@ module "umgebung" {
   vpc_cidr                 = "10.10.0.0/16"
   hostname                 = var.hostname
   zone_name                = var.zone_name
+  caa                      = false # CAA gilt für die ganze Zone und gehört genau einem State: prod
   cloudflare_zone_id       = var.cloudflare_zone_id
   vercel_team_id           = var.vercel_team_id
   supabase_organization_id = var.supabase_organization_id
@@ -73,7 +74,7 @@ module "umgebung" {
   chat_model               = var.chat_model
   sentry_dsn               = var.sentry_dsn
   worker_image             = var.worker_image
-  worker_anzahl            = 1
+  worker_anzahl            = var.worker_anzahl
   alarm_email              = var.alarm_email
 }
 

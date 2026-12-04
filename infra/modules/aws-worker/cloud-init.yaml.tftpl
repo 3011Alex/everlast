@@ -36,6 +36,44 @@ write_files:
       sed -n 's/^SUPABASE_CA_B64=//p' /run/everlast/worker.env | base64 -d > /run/everlast/supabase-ca.pem
       grep -q "BEGIN CERTIFICATE" /run/everlast/supabase-ca.pem
       chmod 644 /run/everlast/supabase-ca.pem # öffentliches Zertifikat; der Container läuft nicht als root
+  - path: /usr/local/sbin/worker-gesundheit.sh
+    permissions: "0700"
+    content: |
+      #!/usr/bin/env bash
+      # Ist der Worker-Container dreimal in Folge nicht „healthy“ (Docker-Healthcheck: Herzschlag-Datei), meldet sich
+      # die Instanz bei der Auto Scaling Group als ungesund und wird ersetzt. Ein Instance Refresh mit kaputtem Image
+      # oder kaputter Konfiguration scheitert damit und rollt zurück (auto_rollback).
+      set -uo pipefail
+      mkdir -p /run/everlast
+      zaehler=/run/everlast/ungesund
+      status=$(docker inspect -f '{{.State.Health.Status}}' everlast-worker 2>/dev/null || echo fehlt)
+      if [ "$status" = healthy ]; then rm -f "$zaehler"; exit 0; fi
+      n=$(($(cat "$zaehler" 2>/dev/null || echo 0) + 1))
+      echo "$n" >"$zaehler"
+      echo "Worker nicht gesund ($status), $n/3"
+      [ "$n" -ge 3 ] || exit 0
+      token=$(curl -sf -X PUT -H 'X-aws-ec2-metadata-token-ttl-seconds: 60' http://169.254.169.254/latest/api/token)
+      id=$(curl -sf -H "X-aws-ec2-metadata-token: $token" http://169.254.169.254/latest/meta-data/instance-id)
+      /snap/bin/aws autoscaling set-instance-health --region ${region} --instance-id "$id" --health-status Unhealthy
+  - path: /etc/systemd/system/everlast-worker-gesundheit.service
+    content: |
+      [Unit]
+      Description=everlast Worker-Gesundheit an die Auto Scaling Group melden
+
+      [Service]
+      Type=oneshot
+      ExecStart=/usr/local/sbin/worker-gesundheit.sh
+  - path: /etc/systemd/system/everlast-worker-gesundheit.timer
+    content: |
+      [Unit]
+      Description=everlast Worker-Gesundheit jede Minute prüfen (erst 5 Minuten nach dem Start)
+
+      [Timer]
+      OnActiveSec=5min
+      OnUnitActiveSec=1min
+
+      [Install]
+      WantedBy=timers.target
   - path: /etc/systemd/system/everlast-worker.service
     content: |
       [Unit]
@@ -62,6 +100,7 @@ write_files:
 
 # Fail-closed: Der Worker startet nur, wenn Härtung und Prüfung durchlaufen. Scheitert eins, fährt die Instanz herunter
 # und wird beendet (instance_initiated_shutdown_behavior), die Auto Scaling Group startet eine neue. Ein ungehärteter
-# Host verarbeitet so nie Jobs.
+# Host verarbeitet so nie Jobs. Der Start selbst blockiert nicht: Fehlen Parameter, versucht es Restart=always weiter,
+# und die Gesundheitsmeldung ersetzt die Instanz erst nach Minuten.
 runcmd:
-  - [bash, -c, "/usr/local/sbin/harden.sh && /usr/local/sbin/pruefen.sh && systemctl daemon-reload && systemctl enable --now everlast-worker.service || systemctl poweroff"]
+  - [bash, -c, "if /usr/local/sbin/harden.sh && /usr/local/sbin/pruefen.sh; then systemctl daemon-reload && systemctl enable everlast-worker.service everlast-worker-gesundheit.timer && systemctl start --no-block everlast-worker.service everlast-worker-gesundheit.timer; else systemctl poweroff; fi"]

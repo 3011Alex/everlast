@@ -27,15 +27,21 @@ die sich nicht als Code abbilden lassen.
 
 ## Umgebungen dev und prod
 
-Erst dev, dann prod, je mit eigener Rolle im Workload-Konto ([ADR 0010](../adr/0010-umgebungen-worker-edge.md)).
-Der Apply läuft lokal: Für dev und prod ist er in CI nicht vorbereitet.
+Erst dev, dann prod ([ADR 0010](../adr/0010-umgebungen-worker-edge.md)). Für dev und prod ist der Apply in CI nicht
+vorbereitet, er läuft lokal. Zwei Identitäten sind im Spiel:
+- **Apply (OpenTofu):** Der State liegt im Management-Konto, die Ressourcen im Workload-Konto (über
+  `OrganizationAccountAccessRole`). Beides kann heute nur der Notfallzugang (Permission-Set `Bootstrap`, Schritt 9).
+  Jede Nutzung steht im Organisations-Trail. Eine eigene Apply-Rolle je Umgebung ist der nächste Schritt.
+- **Alles im Workload-Konto** (Parameter, Instance Refresh, Prüfen): `plattform-admins` mit dem Permission-Set
+  `Administrator` dieses Kontos.
 
 | # | Wer | Schritt | Warum |
 |---|---|---|---|
-| 10 | Admin | `<umgebung>.auto.tfvars` mit `konto_id` und `konto_rolle_arn` (Ausgabe `konto_ids` von management, Rolle `OrganizationAccountAccessRole`), Hostname, Zone und Supabase-Organisation. Tokens nur als Umgebungsvariablen: `CLOUDFLARE_API_TOKEN`, `VERCEL_API_TOKEN`, `SUPABASE_ACCESS_TOKEN`. Dann `tofu apply` | Netz, Worker, Schlüssel, Vercel-Projekt, Supabase-Projekt, DNS. Der Worker startet noch nicht: Seine Parameter fehlen |
-| 11 | Admin | Supabase: `supabase link --project-ref <ref>`, `supabase db push`, `supabase functions deploy register-source`. Passwort der Rolle `ingest_worker` setzen (wie `scripts/worker-passwort.sh`) | Schema und Funktionen kommen wie lokal aus dem Repo |
-| 12 | Admin | Worker-Parameter setzen, je `aws ssm put-parameter --overwrite --type SecureString --key-id alias/everlast-<umgebung>-worker --name <worker_ssm_pfad>/<NAME> --value …`: `PGHOST` (Session-Pooler, IPv4), `PGPORT=5432`, `PGDATABASE`, `PGUSER=ingest_worker.<ref>`, `PGPASSWORD`, `LLM_BASE_URL`, `EMBED_MODEL`, `STORAGE_ORIGIN`, `SENTRY_DSN` und `SUPABASE_CA_B64` (Root-CA aus dem Supabase-Dashboard, `base64 -w0`). Danach Instance Refresh | Geheimnisse nie im State. Ohne CA startet der Worker nicht (`PGSSLMODE=verify-full`) |
-| 13 | Admin | `supabase_publishable_key` in die tfvars eintragen, erneut anwenden. Erstes Deployment: `vercel deploy --prod --skip-domain` → Smoke-Test → `vercel promote` | Der Schlüssel existiert erst mit dem Projekt |
+| 10 | Notfallzugang | `<umgebung>.auto.tfvars` anlegen: `konto_id` und `konto_rolle_arn` (Ausgabe `konto_ids` von management, Rolle `OrganizationAccountAccessRole`), Hostname, Zone, Supabase-Organisation, **`worker_anzahl = 0`**. Tokens nur als Umgebungsvariablen: `CLOUDFLARE_API_TOKEN`, `VERCEL_API_TOKEN`, `SUPABASE_ACCESS_TOKEN`. Dann `tofu apply` | Legt Netz, Schlüssel, die leere Worker-Gruppe, das Vercel-Projekt, das Supabase-Projekt und DNS an. Ohne Parameter liefe der Worker nicht an, die Gruppe bleibt deshalb vorerst leer. CAA legt nur prod an (eine Zone) |
+| 11 | Plattform-Admin | Supabase: `supabase link --project-ref <ref>`, `supabase db push`, `supabase functions deploy register-source`. Passwort der Rolle `ingest_worker` setzen (wie `scripts/worker-passwort.sh`). Eigenes SMTP im Dashboard einrichten | Schema und Funktionen kommen wie lokal aus dem Repo. Ohne eigenes SMTP verschickt Supabase Bestätigungs-Mails nur an das Team. Das SMTP-Passwort gehört nicht in den State |
+| 12 | Plattform-Admin | Worker-Parameter anlegen (Namen: Ausgabe `parameter`), je `aws ssm put-parameter --type SecureString --key-id alias/everlast-<umgebung>-worker --name <worker_ssm_pfad>/<NAME> --value file://<datei>`: `PGHOST` (Session-Pooler, IPv4), `PGPORT=5432`, `PGDATABASE`, `PGUSER=ingest_worker.<ref>`, `PGPASSWORD`, `LLM_BASE_URL`, `EMBED_MODEL` (wie in den tfvars), `STORAGE_ORIGIN`, `SUPABASE_CA_B64` (Root-CA aus dem Supabase-Dashboard, `base64 -w0`), optional `SENTRY_DSN` | OpenTofu legt die Parameter bewusst nicht an, sonst stünden die Werte im State. `file://` hält das Passwort aus Shell-History und Prozessliste. Ohne CA startet der Worker nicht (`PGSSLMODE=verify-full`) |
+| 13 | Notfallzugang | `worker_anzahl` entfernen (Standard: dev 1, prod 2) und `supabase_publishable_key` eintragen, dann `tofu apply` | Der Worker startet. Der Publishable Key existiert erst mit dem Projekt |
+| 14 | GitHub-Admin | Das Worker-Paket in GHCR muss öffentlich lesbar sein (Standard in diesem Repo), sonst bräuchte der Host einen Login. Das Bypass-Secret des Vercel-Projekts (`protection_bypass_for_automation_secret`) als CI-Secret ablegen. Erstes Deployment: `vercel deploy --prod --skip-domain` → Smoke-Test mit Header `x-vercel-protection-bypass` → `vercel promote` | Das Gate erreicht das noch nicht beförderte Deployment nur mit diesem Header |
 
 ## Prüfen
 
@@ -54,3 +60,4 @@ Mit dem Notfallzugang:
 
 - **Organisation, Konten, State- und Trail-Bucket** sind mit `prevent_destroy` geschützt. Daran scheitert ein `tofu destroy` des ganzen Roots. Wer wirklich abbauen will, entfernt diese Ressourcen vorher per `tofu state rm` aus dem State, sie bleiben dann in AWS stehen. Den Rest baut danach `tofu destroy` ab, in umgekehrter Reihenfolge.
 - **Konten** schließt OpenTofu nie (`close_on_deletion = false`). Ein Konto zu schließen ist eine bewusste Handlung in der Konsole, mit 90 Tagen Karenz.
+- **dev und prod** vor den Organisations-Roots abbauen. Das Supabase-Projekt ist mit `prevent_destroy` geschützt, also vorher bewusst exportieren und per `tofu state rm` herauslösen oder im Dashboard löschen. Der KMS-Schlüssel des Workers wird erst nach 30 Tagen gelöscht, bis dahin lassen sich die Parameter noch entschlüsseln. Die Parameter selbst löscht `aws ssm delete-parameters`, OpenTofu kennt sie nicht.

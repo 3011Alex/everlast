@@ -27,6 +27,18 @@ run "projekt" {
     error_message = "Rate-Limit auf /api/chat"
   }
 
+  # Alles, was die App liest (process.env in apps/web), ist gesetzt
+  assert {
+    condition = length(setsubtract(["SUPABASE_URL", "LLM_BASE_URL", "EMBED_BASE_URL", "CHAT_MODEL", "EMBED_MODEL"],
+    [for v in vercel_project_environment_variables.app.variables : v.key])) == 0
+    error_message = "Variablen der App vollständig"
+  }
+
+  assert {
+    condition     = vercel_project.app.protection_bypass_for_automation
+    error_message = "Gate erreicht das geschützte Deployment"
+  }
+
   # Ohne Publishable Key und DSN keine leeren Variablen
   assert {
     condition     = !anytrue([for v in vercel_project_environment_variables.app.variables : contains(["SUPABASE_PUBLISHABLE_KEY", "SENTRY_DSN"], v.key)])

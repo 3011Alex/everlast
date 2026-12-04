@@ -48,13 +48,13 @@ variable "worker_image" {
 }
 
 variable "anzahl" {
-  description = "Feste Zahl der Worker (min = max = gewünscht)."
+  description = "Feste Zahl der Worker (min = max = gewünscht). 0 beim ersten Apply, bevor die Parameter gesetzt sind."
   type        = number
   default     = 1
 
   validation {
-    condition     = var.anzahl >= 1 && var.anzahl <= 20
-    error_message = "1 bis 20."
+    condition     = var.anzahl >= 0 && var.anzahl <= 20
+    error_message = "0 bis 20."
   }
 }
 

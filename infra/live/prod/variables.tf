@@ -9,6 +9,12 @@ variable "konto_id" {
   type        = string
 }
 
+variable "worker_anzahl" {
+  description = "0 beim ersten Apply (Parameter fehlen noch), danach 2."
+  type        = number
+  default     = 2
+}
+
 variable "hostname" {
   type = string
 }

@@ -3,6 +3,11 @@ output "asg_name" {
 }
 
 output "ssm_pfad" {
-  description = "Hier setzt das Runbook die Werte (aws ssm put-parameter --overwrite)."
+  description = "Hier legt das Runbook die Parameter an (aws ssm put-parameter)."
   value       = local.ssm_pfad
+}
+
+output "parameter" {
+  description = "Namen der Parameter, die das Runbook unter ssm_pfad anlegt."
+  value       = local.parameter
 }

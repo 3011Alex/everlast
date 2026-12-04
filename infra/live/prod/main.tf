@@ -1,6 +1,6 @@
 # Umgebung prod: nur geplant, nie angewendet (ADR 0008). Alle Werte in prod.auto.tfvars (gitignored) bzw. für den
-# Plan ohne Konto in beispiel.tfvars. Zugangsdaten nie in Dateien: AWS per OIDC-Rolle (infra.yml), die übrigen
-# Provider lesen CLOUDFLARE_API_TOKEN, VERCEL_API_TOKEN und SUPABASE_ACCESS_TOKEN aus der Umgebung.
+# Plan ohne Konto in beispiel.tfvars. Zugangsdaten nie in Dateien: AWS per aws sso login (Runbook erster-apply), die
+# übrigen Provider lesen CLOUDFLARE_API_TOKEN, VERCEL_API_TOKEN und SUPABASE_ACCESS_TOKEN aus der Umgebung.
 terraform {
   required_version = ">= 1.10"
 
@@ -73,7 +73,7 @@ module "umgebung" {
   chat_model               = var.chat_model
   sentry_dsn               = var.sentry_dsn
   worker_image             = var.worker_image
-  worker_anzahl            = 2
+  worker_anzahl            = var.worker_anzahl
   alarm_email              = var.alarm_email
 }
 
