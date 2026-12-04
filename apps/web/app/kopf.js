@@ -10,7 +10,7 @@ export default function Kopf({ email, titel }) {
         </ol>
       </nav>
       <div className="konto">
-        <span>{email}</span>
+        <span title={email}>{email}</span>
         <form method="post" action="/auth/logout"><button className="knopf-leise">Abmelden</button></form>
       </div>
     </header>

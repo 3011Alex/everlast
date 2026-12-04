@@ -40,7 +40,7 @@ Alle Textfarben erreichen mindestens 4,5:1 auf ihrem Grund.
 
 | Klasse | Was | Regeln |
 |---|---|---|
-| `.kopf` | Marke, Brotkrumen (`nav`, `aria-current`), E-Mail, Abmelden | Bricht auf dem Handy um; E-Mail und Brotkrumen kürzen mit Ellipsis, die volle Fassung steht im `h1` |
+| `.kopf` | Marke, Brotkrumen (`nav`, `aria-current`), E-Mail, Abmelden | Auf dem Handy eine Zeile ohne Brotkrumen (der Titel steht im `h1`, die Marke führt zur Übersicht); die E-Mail kürzt mit Ellipsis, voll im `title` |
 | `.knopf` / `.knopf-leise` / `.knopf-text` | primär / Rahmen / Textknopf | Mindesthöhe 44 px (Textknopf: Höhe statt Fläche); `.knopf-gefahr` nur für endgültiges Löschen |
 | `.pill` | Status einer Quelle | Farbe über `li[data-status=…] .pill`, nie ein zweites `data-status` (die Skripte zählen es) |
 | `.hochladen` | Datei-Feld mit Hinweis | Gestrichelter Rahmen, `::file-selector-button` gestaltet |
@@ -58,6 +58,7 @@ Alle Textfarben erreichen mindestens 4,5:1 auf ihrem Grund.
   der Chat bleibt montiert, damit eine laufende Antwort beim Umschalten nicht abbricht. Die Wahl steht in
   `?ansicht=` und übersteht so den Meta-Refresh. Ohne Wahl startet die Ansicht bei den Quellen, solange etwas
   verarbeitet wird oder keine Quelle da ist, sonst beim Chat.
+- Die Panel-Überschrift „Quellen · n“ ist auf dem Handy nur für Screenreader da, der Umschalter nennt sie schon.
 - Lange Titel und Dateinamen brechen um (`overflow-wrap: anywhere`), Grid-Spalten sind `minmax(0, 1fr)`.
 - Geprüft bei 390 px und 1280 px.
 
