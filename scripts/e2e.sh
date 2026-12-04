@@ -19,7 +19,8 @@ idempotent() { [ "$(tofu_plan_exit)" = 0 ] || fehler "Plan nach $1 nicht leer �
 container_id() { docker inspect -f '{{.Id}}' "everlast-web-$1"; }
 
 # Last gegen notebook.localhost: mehrere parallele Schleifen, damit beim Umschalten ständig Requests in Arbeit
-# sind (ein abgebrochener laufender Request fiele auf). Jede Antwort wird mit Farbe und Status protokolliert.
+# sind (ein abgebrochener laufender Request fiele auf). Jede Antwort wird mit Farbe, Status und Uhrzeit
+# protokolliert (Uhrzeit: Fehlantworten lassen sich so einem Schritt im Log zuordnen).
 LAST_SCHLEIFEN=4
 LAST_DIR=$(mktemp -d); LAST_PIDS=()
 trap 'touch "$LAST_DIR/stop"; wait "${LAST_PIDS[@]}" 2>/dev/null; rm -rf "$LAST_DIR"' EXIT
@@ -28,7 +29,8 @@ last_start() {
   for i in $(seq 1 "$LAST_SCHLEIFEN"); do
     ( while [ ! -e "$LAST_DIR/stop" ]; do
         antwort=$(curl_lokal -s --max-time 5 -w ' %{http_code}' http://notebook.localhost/api/health || true)
-        echo "$(jq -r '.color // "-"' <<<"${antwort% *}" 2>/dev/null || echo -) ${antwort##* }"
+        farbe=$(jq -r '.color // "-"' <<<"${antwort% *}" 2>/dev/null || true)
+        echo "${farbe:--} ${antwort##* } $(date -u +%T.%3N)"
       done ) >"$LAST_DIR/schleife-$i.log" &
     LAST_PIDS+=($!)
   done
@@ -50,10 +52,11 @@ last_pruefen() {
   sleep 3; touch "$LAST_DIR/stop"; wait "${LAST_PIDS[@]}"; LAST_PIDS=()
   local gesamt fehlerhaft log folge
   gesamt=$(cat "$LAST_DIR"/schleife-*.log | wc -l)
-  fehlerhaft=$(cat "$LAST_DIR"/schleife-*.log | grep -cv ' 200$' || true)
+  fehlerhaft=$(cat "$LAST_DIR"/schleife-*.log | awk '$2 != 200' | wc -l)
   echo "   $gesamt Requests in $LAST_SCHLEIFEN parallelen Schleifen, $fehlerhaft fehlgeschlagen"
   [ "$gesamt" -ge 200 ] || fehler "zu wenige Requests ($gesamt) für eine Aussage"
-  [ "$fehlerhaft" -eq 0 ] || { cat "$LAST_DIR"/schleife-*.log | grep -v ' 200$' | sort | uniq -c >&2
+  [ "$fehlerhaft" -eq 0 ] || { echo "   Fehlantworten (Farbe Status Uhrzeit UTC):" >&2
+    cat "$LAST_DIR"/schleife-*.log | awk '$2 != 200' | sort -k3 | head -20 >&2
     fehler "fehlgeschlagene Requests beim Umschalten"; }
   [ "$(cat "$LAST_DIR/langsam.code")" = 303 ] \
     || fehler "langsamer Request beim Umschalten abgebrochen (Status $(cat "$LAST_DIR/langsam.code"))"
