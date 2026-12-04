@@ -46,6 +46,9 @@ resource "aws_kms_key" "trail" {
   })
 }
 
+# Kein S3-Zugriffs-Logging (Trivy AWS-0089): Der Bucket ist selbst das Log-Ziel. Lesen darf nur das
+# Log-Archiv-Konto, die Unverfälschtheit sichert die Log-Validierung des Trails (Digest-Dateien).
+#trivy:ignore:AVD-AWS-0089
 resource "aws_s3_bucket" "trail" {
   bucket = var.bucket
 

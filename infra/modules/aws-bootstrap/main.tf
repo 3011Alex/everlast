@@ -14,6 +14,10 @@ resource "aws_kms_alias" "state" {
   target_key_id = aws_kms_key.state.key_id
 }
 
+# Kein S3-Zugriffs-Logging (Trivy AWS-0089): Es bräuchte einen eigenen Log-Bucket, der wieder einen bräuchte.
+# Wer den State liest, steht als Rollenübernahme im Organisations-Trail; Objektzugriffe einzeln protokollieren
+# S3-Data-Events im Trail – für echten Betrieb nachziehen (ADR 0008).
+#trivy:ignore:AVD-AWS-0089
 resource "aws_s3_bucket" "state" {
   bucket = var.state_bucket
 
