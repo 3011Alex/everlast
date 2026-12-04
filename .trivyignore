@@ -1,0 +1,9 @@
+# Ausnahmen für Trivy – nur mit Begründung und Ablaufdatum (docs/runbooks/release.md). Nach Ablauf meldet Trivy
+# die Lücke wieder und das Gate bricht erneut ab: Dann Basis-Image aktualisieren oder neu begründen.
+
+# OpenSSL-QUIC in libssl3t64 des distroless-Basis-Images (Fix 3.5.10 noch nicht im Image, Stand 2026-12-04).
+# Nicht ausnutzbar: Node lädt die System-libssl nicht (eigenes, statisch gelinktes OpenSSL – `readelf -d` zeigt
+# kein libssl), QUIC gibt es in Node nur hinter --experimental-quic, und die App spricht HTTP/1.1 hinter Caddy
+# bzw. TLS über TCP.
+CVE-2026-107494 exp:2026-12-31
+CVE-2026-124709 exp:2026-12-31
