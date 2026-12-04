@@ -6,6 +6,8 @@
 import { createServer } from 'node:http';
 
 const DIM = 1024;
+// Optional: Rechenzeit je Eingabetext wie bei einem entfernten Embedding-Modell (Messung in docs/scaling.md)
+const LATENZ_MS = Number(process.env.FAKE_EMBED_LATENZ_MS ?? 0);
 
 function fnv1a(text) {
   let h = 0x811c9dc5;
@@ -49,6 +51,7 @@ const server = createServer(async (req, res) => {
     if (req.method === 'POST' && req.url === '/api/embed') {
       const { model, input } = await json(req);
       const liste = Array.isArray(input) ? input : [input];
+      if (LATENZ_MS > 0) await new Promise((fertig) => setTimeout(fertig, LATENZ_MS * liste.length));
       res.writeHead(200, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify({ model, embeddings: liste.map(embed) }));
     }

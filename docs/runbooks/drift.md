@@ -57,7 +57,8 @@ Der State ist verschlüsselt (`infra/live/local/.runtime/state-passphrase`). Ohn
 Lokal ist das unkritisch, alles lässt sich neu aufbauen:
 
 ```bash
-docker rm -f everlast-web-blue everlast-web-green everlast-caddy; docker network rm everlast
+docker rm -f $(docker ps -aq --filter 'name=^everlast-')   # App, Caddy, Worker, Ollama (Modelle bleiben im Volume)
+docker network rm everlast everlast-llm
 rm -f infra/live/local/terraform.tfstate* infra/live/local/release.auto.tfvars.json
 make up
 ```
