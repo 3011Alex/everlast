@@ -1,7 +1,7 @@
 import { notFound, redirect } from 'next/navigation';
 import { supabase, UUID } from '../../../lib/supabase.js';
 import Kopf from '../../kopf.js';
-import Zitat from '../../zitat.js';
+import Zitat, { zitatGueltig } from '../../zitat.js';
 import Ansicht from './ansicht.js';
 import Chat from './chat.js';
 
@@ -63,9 +63,9 @@ export default async function Notebook({ params, searchParams }) {
         : (
           <div key={n.id} className="blase antwort" data-rolle={n.role}>
             <p>{n.content}</p>
-            {n.citations.length > 0 && (
+            {n.citations.some(zitatGueltig) && (
               <ol className="zitate" data-zitate>
-                {n.citations.map((z) => (
+                {n.citations.filter(zitatGueltig).map((z) => (
                   <li key={z.n}><Zitat z={z} /></li>
                 ))}
               </ol>

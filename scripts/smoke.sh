@@ -102,7 +102,7 @@ if grep -q everlast-fake-llm "$LIVE/llm.auto.tfvars.json" 2>/dev/null; then
 fi
 
 # Originaldatei hinter dem Zitat-Link: nur die eigene, Text nie als HTML
-datei() { curl_lokal -sS --max-time 10 -b "$tmp/jar" -o "$tmp/datei" -w '%{http_code} %{content_type}' "$@"; }
+datei() { curl_lokal -sS --max-time 10 -b "$tmp/jar" -c "$tmp/jar" -o "$tmp/datei" -w '%{http_code} %{content_type}' "$@"; }
 erwarte "$(datei "$basis/quellen/$quelle_id/datei")" "200 text/plain; charset=utf-8" "Originaldatei der Quelle"
 cmp -s "$tmp/datei" "$tmp/quelle.txt" || fehler "Smoke: Originaldatei weicht von der hochgeladenen ab"
 erwarte "$(datei "$basis/quellen/$(cat /proc/sys/kernel/random/uuid)/datei" | cut -d' ' -f1)" 404 \

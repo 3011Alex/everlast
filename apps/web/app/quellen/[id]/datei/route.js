@@ -20,22 +20,31 @@ export async function GET(request, { params }) {
 
   const { data: { session } } = await sb.auth.getSession();
   const pfad = quelle.storage_path.split('/').map(encodeURIComponent).join('/');
+  // Zeitlimit nur bis zu den Kopfzeilen: Das Durchreichen dauert so lange, wie der Browser liest (langsames Netz).
+  // Bricht der Browser ab, endet auch der Abruf beim Storage.
+  const abbruch = new AbortController();
+  request.signal?.addEventListener('abort', () => abbruch.abort());
+  const zeit = setTimeout(() => abbruch.abort(), 60_000);
   const res = await fetch(`${process.env.SUPABASE_URL}/storage/v1/object/authenticated/sources/${pfad}`, {
     headers: { Authorization: `Bearer ${session?.access_token}`, apikey: process.env.SUPABASE_PUBLISHABLE_KEY },
-    signal: AbortSignal.timeout(60_000),
+    signal: abbruch.signal,
   }).catch(() => null);
+  clearTimeout(zeit);
   // Storage meldet eine fehlende Datei je nach Version mit 400 oder 404
   if (!res?.ok) return new Response('Datei nicht abrufbar', { status: res && res.status < 500 ? 404 : 502 });
 
-  // Dateiname: UTF-8 nach RFC 5987, dazu ein ASCII-Ersatz ohne Anführungszeichen und Steuerzeichen
+  // Dateiname: UTF-8 nach RFC 5987 (dort sind auch ' ( ) * zu kodieren), dazu ein ASCII-Ersatz ohne Anführungs-
+  // und Steuerzeichen
   const ascii = quelle.title.replace(/[^A-Za-z0-9._-]/g, '_');
+  const utf8 = encodeURIComponent(quelle.title).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
   const kopf = {
     'Content-Type': TYP[quelle.mime_type],
-    'Content-Disposition': `inline; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(quelle.title)}`,
+    'Content-Disposition': `inline; filename="${ascii}"; filename*=UTF-8''${utf8}`,
     'Cache-Control': 'private, no-store',
     'X-Content-Type-Options': 'nosniff',
   };
+  // Länge nur ohne Kompression: fetch entpackt, die Länge der gepackten Daten stimmte dann nicht mehr
   const laenge = res.headers.get('content-length');
-  if (laenge) kopf['Content-Length'] = laenge;
+  if (laenge && !res.headers.get('content-encoding')) kopf['Content-Length'] = laenge;
   return new Response(res.body, { headers: kopf });
 }

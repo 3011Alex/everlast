@@ -40,7 +40,7 @@ export function promptBauen({ frage, treffer, titel, verlauf = [] }) {
 // Zitate [n] aus der Antwort: nur Nummern, die es gibt (1..k), jede einmal, in der Reihenfolge des Auftretens.
 // auszug: der zitierte Abschnitt als Momentaufnahme – so lässt sich jede Aussage am Text nachprüfen, auch wenn die
 // Quelle später neu verarbeitet wird.
-const MAX_AUSZUG = 1200;
+const MAX_AUSZUG = 1200; // > CHUNK_ZEICHEN im Worker (1000): gekürzt wird praktisch nie
 export function zitateAuswerten(antwort, treffer, titel) {
   const gesehen = new Set();
   const zitate = [];
@@ -51,7 +51,8 @@ export function zitateAuswerten(antwort, treffer, titel) {
     const t = treffer[n - 1];
     zitate.push({
       n, source_id: t.source_id, page: t.page ?? null, titel: titel.get(t.source_id) ?? 'Quelle',
-      auszug: String(t.content).slice(0, MAX_AUSZUG),
+      // Nach Zeichen statt UTF-16-Einheiten kürzen: ein halbes Emoji (Surrogat) nähme jsonb nicht an
+      auszug: Array.from(String(t.content)).slice(0, MAX_AUSZUG).join(''),
     });
   }
   return zitate;

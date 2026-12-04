@@ -75,6 +75,8 @@ describe('zitateAuswerten', () => {
   test('Auszug ist begrenzt', () => {
     const lang = [{ source_id: 'q1', page: null, content: 'x'.repeat(5000) }];
     expect(zitateAuswerten('[1]', lang, titel)[0].auszug).toHaveLength(1200);
+    const emoji = zitateAuswerten('[1]', [{ source_id: 'q1', page: null, content: '😀'.repeat(2000) }], titel)[0].auszug;
+    expect(Array.from(emoji)).toHaveLength(1200); // kein halbes Zeichen am Ende
   });
 
   test('ohne Zitate: leer', () => {
