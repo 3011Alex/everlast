@@ -29,6 +29,7 @@ make test-ingest             # Edge Function und Worker gegen die lokale Supabas
 make up                      # App blau/grün, Worker, Sprachmodell → http://notebook.localhost:8080
                              # (lädt beim ersten Mal die Modelle, ~4 GB; ohne Modell: vorher make fake-llm)
 make release                 # Blue/Green-Release von HEAD (Health- und Smoke-Gate, dann Umschalten)
+make release QUELLE=ghcr     # dasselbe mit den in CI signierten Images (Gate Signatur, cosign)
 make rollback                # zurück auf die vorherige Farbe
 make e2e                     # Release-Prozess Ende-zu-Ende nachweisen (wie in CI)
 ```
@@ -42,8 +43,8 @@ Release, Rollback und Drift: [docs/runbooks](docs/runbooks).
 | 1 | Repo-Grundlagen, Security-Scans (Gitleaks, Trivy, zizmor), Dependabot | ✅ |
 | 2 | Datenbank, RLS, Token-Tests, Migrations-Parität | ✅ |
 | 3 | Lokaler Stack mit OpenTofu, Blue/Green, Release-Gates | ✅ |
-| 4 | App: Upload und Ingestion ✅, Chat mit Zitaten ✅, UI | in Arbeit |
-| 5 | Release-Pipeline: SBOM, Signatur, GHCR | offen |
+| 4 | App: Upload und Ingestion ✅, Chat mit Zitaten ✅, Löschen und Sentry ✅, UI | in Arbeit |
+| 5 | Release-Pipeline: GHCR, Trivy-Gate, SBOM, Signatur (cosign keyless), signierte Ende-zu-Ende-Strecke | ✅ |
 | 6 | Cloud-Module (nur Plan), Host-Hardening | offen |
 | 7 | Doku, Runbooks, ADRs | offen |
 
