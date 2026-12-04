@@ -44,10 +44,17 @@ updates:
       - /infra/live/bootstrap
       - /infra/live/management
       - /infra/live/log-archive
+      - /infra/live/dev
+      - /infra/live/prod
       - /infra/modules/aws-bootstrap
       - /infra/modules/aws-org
       - /infra/modules/aws-log-archive
       - /infra/modules/local-stack
+      - /infra/modules/aws-worker
+      - /infra/modules/umgebung
+      - /infra/modules/edge/cloudflare
+      - /infra/modules/edge/supabase
+      - /infra/modules/edge/vercel
     schedule:
       interval: weekly
     cooldown:

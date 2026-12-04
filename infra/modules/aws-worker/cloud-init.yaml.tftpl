@@ -1,0 +1,67 @@
+#cloud-config
+# Worker-Host: härten, Docker, Worker als systemd-Dienst. Geheimnisse holt der Host beim Start aus SSM (die
+# Container erreichen die Instanz-Metadaten nicht, Hop-Limit 1) und reicht sie als Datei unter /run (tmpfs) weiter.
+package_update: true
+package_upgrade: true
+packages:
+  - docker.io
+snap:
+  commands:
+    - snap install aws-cli --classic
+
+write_files:
+  - path: /usr/local/sbin/harden.sh
+    permissions: "0700"
+    encoding: gz+b64
+    content: ${harden_gz}
+  - path: /usr/local/sbin/pruefen.sh
+    permissions: "0700"
+    encoding: gz+b64
+    content: ${pruefen_gz}
+  - path: /usr/local/sbin/worker-umgebung.sh
+    permissions: "0700"
+    content: |
+      #!/usr/bin/env bash
+      # SSM-Parameter unter ${ssm_pfad} → /run/everlast/worker.env (nur root lesbar)
+      set -euo pipefail
+      umask 077
+      mkdir -p /run/everlast
+      /snap/bin/aws ssm get-parameters-by-path --region ${region} --path "${ssm_pfad}" --with-decryption \
+        --query 'Parameters[].[Name,Value]' --output text \
+        | while IFS=$'\t' read -r name wert; do printf '%s=%s\n' "$${name##*/}" "$wert"; done \
+        > /run/everlast/worker.env.neu
+      mv /run/everlast/worker.env.neu /run/everlast/worker.env
+      # Root-CA von Supabase (eigene CA, nicht im Systemspeicher), base64 in einer Zeile – ohne sie startet der
+      # Worker nicht: Die Verbindung läuft über das Internet und wird voll geprüft (PGSSLMODE=verify-full)
+      sed -n 's/^SUPABASE_CA_B64=//p' /run/everlast/worker.env | base64 -d > /run/everlast/supabase-ca.pem
+      grep -q "BEGIN CERTIFICATE" /run/everlast/supabase-ca.pem
+      chmod 644 /run/everlast/supabase-ca.pem # öffentliches Zertifikat; der Container läuft nicht als root
+  - path: /etc/systemd/system/everlast-worker.service
+    content: |
+      [Unit]
+      Description=everlast Ingest-Worker
+      After=docker.service network-online.target
+      Requires=docker.service
+      Wants=network-online.target
+
+      [Service]
+      ExecStartPre=/usr/local/sbin/worker-umgebung.sh
+      ExecStartPre=-/usr/bin/docker rm -f everlast-worker
+      # Gehärtet wie lokal (infra/modules/local-stack): nur lesbar, keine Capabilities, Grenzen
+      ExecStart=/usr/bin/docker run --rm --name everlast-worker --env-file /run/everlast/worker.env \
+        -e SENTRY_ENVIRONMENT=${umgebung} -e PGSSLMODE=verify-full -e NODE_EXTRA_CA_CERTS=/run/supabase-ca.pem \
+        -v /run/everlast/supabase-ca.pem:/run/supabase-ca.pem:ro --read-only --tmpfs /tmp:rw,noexec,nosuid,size=16m \
+        --cap-drop ALL --security-opt no-new-privileges:true --memory 768m --memory-swap 768m \
+        --log-driver journald ${worker_image}
+      ExecStop=/usr/bin/docker stop -t 10 everlast-worker
+      Restart=always
+      RestartSec=10
+
+      [Install]
+      WantedBy=multi-user.target
+
+# Fail-closed: Der Worker startet nur, wenn Härtung und Prüfung durchlaufen. Scheitert eins, fährt die Instanz herunter
+# und wird beendet (instance_initiated_shutdown_behavior), die Auto Scaling Group startet eine neue. Ein ungehärteter
+# Host verarbeitet so nie Jobs.
+runcmd:
+  - [bash, -c, "/usr/local/sbin/harden.sh && /usr/local/sbin/pruefen.sh && systemctl daemon-reload && systemctl enable --now everlast-worker.service || systemctl poweroff"]

@@ -25,6 +25,18 @@ die sich nicht als Code abbilden lassen.
 | 8 | Admin (Konsole) | Personen in Identity Center anlegen und den Gruppen `plattform-admins` bzw. `entwickler` zuordnen | Personen gehören nicht in den Code |
 | 9 | Admin (Konsole) | Die Zuweisung des Permission-Sets `Bootstrap` vom Admin-Benutzer auf eine Gruppe `notfall` umstellen: höchstens zwei Personen, MFA. Jede Nutzung steht im Organisations-Trail | Änderungen laufen ab jetzt über CI. Für Prüfen, Fehlersuche und Zurück bleibt ein bewusster, kleiner Notfallzugang |
 
+## Umgebungen dev und prod
+
+Erst dev, dann prod, je mit eigener Rolle im Workload-Konto ([ADR 0010](../adr/0010-umgebungen-worker-edge.md)).
+Der Apply läuft lokal: Für dev und prod ist er in CI nicht vorbereitet.
+
+| # | Wer | Schritt | Warum |
+|---|---|---|---|
+| 10 | Admin | `<umgebung>.auto.tfvars` mit `konto_id` und `konto_rolle_arn` (Ausgabe `konto_ids` von management, Rolle `OrganizationAccountAccessRole`), Hostname, Zone und Supabase-Organisation. Tokens nur als Umgebungsvariablen: `CLOUDFLARE_API_TOKEN`, `VERCEL_API_TOKEN`, `SUPABASE_ACCESS_TOKEN`. Dann `tofu apply` | Netz, Worker, Schlüssel, Vercel-Projekt, Supabase-Projekt, DNS. Der Worker startet noch nicht: Seine Parameter fehlen |
+| 11 | Admin | Supabase: `supabase link --project-ref <ref>`, `supabase db push`, `supabase functions deploy register-source`. Passwort der Rolle `ingest_worker` setzen (wie `scripts/worker-passwort.sh`) | Schema und Funktionen kommen wie lokal aus dem Repo |
+| 12 | Admin | Worker-Parameter setzen, je `aws ssm put-parameter --overwrite --type SecureString --key-id alias/everlast-<umgebung>-worker --name <worker_ssm_pfad>/<NAME> --value …`: `PGHOST` (Session-Pooler, IPv4), `PGPORT=5432`, `PGDATABASE`, `PGUSER=ingest_worker.<ref>`, `PGPASSWORD`, `LLM_BASE_URL`, `EMBED_MODEL`, `STORAGE_ORIGIN`, `SENTRY_DSN` und `SUPABASE_CA_B64` (Root-CA aus dem Supabase-Dashboard, `base64 -w0`). Danach Instance Refresh | Geheimnisse nie im State. Ohne CA startet der Worker nicht (`PGSSLMODE=verify-full`) |
+| 13 | Admin | `supabase_publishable_key` in die tfvars eintragen, erneut anwenden. Erstes Deployment: `vercel deploy --prod --skip-domain` → Smoke-Test → `vercel promote` | Der Schlüssel existiert erst mit dem Projekt |
+
 ## Prüfen
 
 Mit dem Notfallzugang (`aws sso login`, Permission-Set `Bootstrap`):
@@ -33,6 +45,8 @@ Mit dem Notfallzugang (`aws sso login`, Permission-Set `Bootstrap`):
 - In einem Member-Konto `aws ec2 describe-instances --region us-east-1` → `AccessDenied` (SCP Regionen).
 - Im Log-Archiv-Konto (Rolle `OrganizationAccountAccessRole`): Logs liegen im Bucket, `aws cloudtrail validate-logs --trail-arn <arn> --start-time …` meldet keine Fehler. Das Management-Konto darf den Bucket nicht lesen.
 - `tofu plan` in jedem Root: keine Änderungen.
+- Worker per SSM Run Command (läuft als root; eine Sitzung als `ssm-user` hat kein sudo, ADR 0009): `systemctl is-active everlast-worker`, `/usr/local/sbin/pruefen.sh` grün, im Journal keine TLS-Fehler. Eine hochgeladene Quelle wird verarbeitet.
+- `dig CAA <zone>` zeigt nur `letsencrypt.org`, der Hostname zeigt per CNAME auf Vercel.
 
 ## Zurück
 

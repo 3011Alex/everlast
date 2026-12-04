@@ -1,0 +1,132 @@
+# Sicherheitsinvarianten der Worker-Instanzen – ohne AWS-Konto (mock_provider, nur Plan)
+mock_provider "aws" {
+  mock_resource "aws_iam_instance_profile" {
+    defaults = { arn = "arn:aws:iam::333333333333:instance-profile/everlast-dev-worker" }
+  }
+  mock_resource "aws_launch_template" {
+    defaults = { id = "lt-0123456789abcdef0", latest_version = 1 }
+  }
+  mock_resource "aws_security_group" {
+    defaults = { id = "sg-0123456789abcdef0" }
+  }
+  mock_resource "aws_kms_key" {
+    defaults = {
+      arn    = "arn:aws:kms:eu-central-1:333333333333:key/00000000-0000-0000-0000-000000000000"
+      key_id = "00000000-0000-0000-0000-000000000000"
+    }
+  }
+  mock_resource "aws_sns_topic" {
+    defaults = { arn = "arn:aws:sns:eu-central-1:333333333333:everlast-dev-worker-alarm" }
+  }
+}
+
+variables {
+  umgebung     = "dev"
+  konto_id     = "333333333333"
+  vpc_id       = "vpc-00000000"
+  subnet_ids   = ["subnet-00000001", "subnet-00000002"]
+  worker_image = "ghcr.io/3011alex/everlast-worker@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+}
+
+run "haertung" {
+  command = plan
+
+  assert {
+    condition     = aws_launch_template.worker.network_interfaces[0].associate_public_ip_address == "false"
+    error_message = "Keine öffentliche IP"
+  }
+
+  assert {
+    condition     = aws_launch_template.worker.key_name == null
+    error_message = "Kein SSH-Schlüssel (Zugriff nur über SSM)"
+  }
+
+  assert {
+    condition = (
+      aws_launch_template.worker.metadata_options[0].http_tokens == "required" &&
+      aws_launch_template.worker.metadata_options[0].http_put_response_hop_limit == 1
+    )
+    error_message = "IMDSv2 erzwungen, Hop-Limit 1 (Container erreichen die Metadaten nicht)"
+  }
+
+  assert {
+    condition     = aws_launch_template.worker.block_device_mappings[0].ebs[0].encrypted == "true"
+    error_message = "Datenträger verschlüsselt"
+  }
+
+  # Kein einziger Ingress: weder eigene Regeln noch Inline-Regeln in der Security Group
+  assert {
+    condition     = length(aws_security_group.worker.ingress) == 0
+    error_message = "Security Group ohne Ingress"
+  }
+
+  assert {
+    condition     = toset([for r in aws_vpc_security_group_egress_rule.worker : r.from_port]) == toset([80, 443, 5432])
+    error_message = "Egress nur 80, 443, 5432"
+  }
+
+  # Die Instanz liest nur ihre eigenen Parameter, nicht die anderer Umgebungen
+  assert {
+    condition = alltrue([for r in jsondecode(aws_iam_role_policy.parameter.policy).Statement[0].Resource :
+    endswith(r, ":parameter/everlast/dev/worker") || endswith(r, ":parameter/everlast/dev/worker/*")])
+    error_message = "SSM-Rechte nur auf /everlast/dev/worker"
+  }
+
+  assert {
+    condition     = alltrue([for p in aws_ssm_parameter.worker : p.type == "SecureString" && p.key_id == aws_kms_key.worker.arn])
+    error_message = "Parameter verschlüsselt, mit dem eigenen Schlüssel"
+  }
+
+  assert {
+    condition     = aws_kms_key.worker.enable_key_rotation && aws_sns_topic.alarm.kms_master_key_id == aws_kms_key.worker.arn
+    error_message = "Alarm-Topic mit eigenem, rotiertem Schlüssel (mit aws/sns kämen Alarme nie an)"
+  }
+
+  # CloudWatch darf den Schlüssel nur für Alarme dieses Kontos nutzen
+  assert {
+    condition = alltrue([for s in jsondecode(aws_kms_key.worker.policy).Statement :
+    s.Sid != "CloudWatchAlarmeAnsTopic" || s.Condition.StringEquals["aws:SourceAccount"] == "333333333333"])
+    error_message = "CloudWatch-Zugriff auf den Schlüssel an das eigene Konto gebunden"
+  }
+
+  assert {
+    condition     = jsondecode(aws_iam_role_policy.parameter.policy).Statement[1].Resource == aws_kms_key.worker.arn
+    error_message = "Instanz entschlüsselt nur mit dem eigenen Schlüssel"
+  }
+
+  assert {
+    condition     = aws_launch_template.worker.instance_initiated_shutdown_behavior == "terminate"
+    error_message = "Gescheiterte Härtung beendet die Instanz (fail-closed)"
+  }
+
+  assert {
+    condition     = strcontains(local.user_data, "pruefen.sh && systemctl daemon-reload && systemctl enable --now everlast-worker.service || systemctl poweroff")
+    error_message = "Worker startet erst nach Härtung und Prüfung, sonst fährt die Instanz herunter"
+  }
+
+  # Die DB-Verbindung läuft über das Internet: TLS mit Prüfung von Zertifikat und Hostname, sonst kein Start
+  assert {
+    condition     = strcontains(local.user_data, "-e PGSSLMODE=verify-full") && contains(local.parameter, "SUPABASE_CA_B64")
+    error_message = "Worker spricht mit der Datenbank nur per geprüftem TLS"
+  }
+
+  assert {
+    condition     = length(local.user_data) < 16384
+    error_message = "user_data unter 16 KB (Grenze von EC2)"
+  }
+
+  assert {
+    condition     = strcontains(local.user_data, var.worker_image)
+    error_message = "Worker startet genau das Image per Digest"
+  }
+}
+
+run "nur_digest" {
+  command = plan
+
+  variables {
+    worker_image = "ghcr.io/3011alex/everlast-worker:latest"
+  }
+
+  expect_failures = [var.worker_image]
+}
