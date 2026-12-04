@@ -94,7 +94,8 @@ ClientAliveInterval 300
 ClientAliveCountMax 2
 EOF
   then
-    sshd -t # vor dem Neuladen: Eine ungültige Gesamtkonfiguration bricht hier ab, statt sshd auszusperren
+    # vor dem Neuladen: Eine ungültige Gesamtkonfiguration nimmt das Drop-in zurück, statt sshd auszusperren
+    sshd -t || { rm -f /etc/ssh/sshd_config.d/10-everlast.conf; echo "FEHLER: sshd-Konfiguration ungültig" >&2; exit 1; }
     systemctl reload ssh 2>/dev/null || true
   fi
   sshd -t

@@ -56,7 +56,7 @@ Eine Lynis-Punktzahl hätte wenig Aussagekraft: Sie belohnt Dateien statt Wirkun
 - **Was der Runner nicht zeigt:**
   - Die Firewall von außen: loopback ist immer erlaubt, und von außen blockt ohnehin Azure.
   - Einen echten Neustart; `ufw reload` und der apport-Start stellen nur seine bekannten Effekte nach.
-  - Den ersten Boot mit cloud-init, bei dem apt-daily die Sperren hält: Dafür wiederholt das Skript apt bis zu 10 Minuten.
+  - Den ersten Boot mit cloud-init, bei dem apt-daily die Sperren hält: Dafür wiederholt das Skript apt, bis zu etwa 20 Minuten.
   - Dass fail2ban einen Angreifer sperrt: Lokal ist 127.0.0.1 ausgenommen, geprüft wird nur das aktive Jail.
   - Das Zusammenspiel mit dem echten SSM-Agent. Dass er die geleerte sudoers-Datei nicht wieder füllt, folgt aus der AWS-Doku; belegt ist es hier nicht.
 - **Container und Instanzrolle:** Die Zugangsdaten der Instanzrolle schützt IMDSv2 mit Hop-Limit 1 im Modul `aws-worker` (6c), nicht dieses Skript.

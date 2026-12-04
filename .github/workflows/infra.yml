@@ -138,15 +138,19 @@ jobs:
           sudo auditctl -D >/dev/null
           sudo ufw --force disable >/dev/null
           echo 'ssm-user ALL=(ALL) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/ssm-agent-users >/dev/null
-          if sudo --preserve-env=SSH_ERLAUBT infra/hardening/pruefen.sh >/dev/null; then
-            echo "FEHLER: pruefen.sh erkennt die Drift nicht" >&2; exit 1
-          fi
-          echo "ok    Drift erkannt"
+          # Jede Drift-Art einzeln erkannt, nicht nur irgendein Fehler
+          ausgabe=$(sudo --preserve-env=SSH_ERLAUBT infra/hardening/pruefen.sh 2>&1 || true)
+          for m in "FEHLT sysctl: kernel.dmesg_restrict" "FEHLT sysctl: net.ipv4.conf.*.send_redirects" \
+            "FEHLT audit: Regeln identitaet" "FEHLT ufw aktiv" "FEHLT sudo: ssm-user"; do
+            grep -qF "$m" <<<"$ausgabe" || { echo "FEHLER: Drift nicht erkannt: $m" >&2; exit 1; }
+          done
+          echo "ok    Drift erkannt (Kernel, Audit, Firewall, sudo)"
           sudo --preserve-env=SSH_ERLAUBT infra/hardening/harden.sh
           # Neues Interface (wie ein veth von Docker) erbt die Werte aus „default“
           sudo ip link add everlast0 type dummy
           # Wie beim Boot: ufw setzt seine sysctl-Werte neu, apport startet
           sudo ufw reload >/dev/null
+          dpkg -s apport >/dev/null 2>&1 && echo "apport installiert – Start wird nachgestellt"
           sudo systemctl restart apport 2>/dev/null || true
           sudo --preserve-env=SSH_ERLAUBT infra/hardening/pruefen.sh
           sudo ip link del everlast0

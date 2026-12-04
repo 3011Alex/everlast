@@ -96,6 +96,10 @@ for k in zeit module; do # Syscall-Regeln für beide Architekturen, sonst umging
   done
 done
 
+if [ -n "$(systemctl list-unit-files --no-legend apport.service)" ]; then
+  pruefe "apport maskiert (setzte fs.suid_dumpable beim Start zurück)" bash -c '[ "$(systemctl is-enabled apport.service)" = masked ]'
+fi
+
 # ── Updates ──────────────────────────────────────────────────────────────────────────────────────
 pruefe "unattended-upgrades konfiguriert" bash -c \
   "apt-config dump | grep -q 'APT::Periodic::Unattended-Upgrade \"1\"'"
