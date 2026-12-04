@@ -9,9 +9,10 @@ make rollback           # = scripts/rollback.sh
 ```
 
 - Schaltet `notebook.localhost` auf die vorherige Farbe zurück – sie läuft seit dem Release unverändert als Preview.
-- Nur wenn diese Farbe „healthy“ ist und der Stack dem Release-Stand entspricht (Plan leer, siehe
-  [drift.md](drift.md)); sonst Abbruch ohne Änderung.
-- Dauer: Sekunden (nur Caddy-Reload, kein Neustart der App); laufende Requests werden zu Ende bedient.
+- Nur wenn diese Farbe „healthy“ ist und der Stack dem Release-Stand entspricht (Plan leer, Routen-Dateien wie im
+  Stand, siehe [drift.md](drift.md)); sonst Abbruch ohne Änderung.
+- Dauer: Sekunden (nur die Routen-Datei wird ersetzt, kein Neustart der App, kein Caddy-Reload); laufende
+  Requests werden zu Ende bedient.
 - Die fehlerhafte Version bleibt als Preview erreichbar – zum Untersuchen.
 - **Danach** wird der Worker (nicht blue/green) auf das Image gesetzt, mit dem die Ziel-Farbe released wurde.
   Nachrichten in Arbeit gibt er beim Beenden frei; sie werden danach erneut verarbeitet.

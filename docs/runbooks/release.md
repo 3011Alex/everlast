@@ -12,12 +12,12 @@ make release            # = scripts/release.sh, released immer HEAD
 | Schritt | Was passiert | Scheitert → |
 |---|---|---|
 | Images | `everlast-web:<sha>` und `everlast-worker:<sha>` werden gebaut, falls nicht vorhanden (ab Etappe 5: signierte Images aus GHCR, `cosign verify`) | Abbruch, nichts geändert |
-| Vorprüfung | Existiert der Stack schon: Plan mit dem aktuellen Stand muss leer sein (kein Drift, kein geänderter Modul-/Caddy-Code, kein abgebrochenes Release) | Exit 6, nichts geändert → [drift.md](drift.md) |
+| Vorprüfung | Existiert der Stack schon: Plan mit dem aktuellen Stand muss leer sein (kein Drift, kein geänderter Modul-/Caddy-Code, kein abgebrochenes Release), und die Routen-Dateien (`infra/live/local/.runtime/caddy/aktiv`, `preview`) müssen dem Stand entsprechen | Exit 6, nichts geändert → [drift.md](drift.md) |
 | Migrationen | `supabase migration up`, danach Passwort der Worker-Rolle setzen (`worker-passwort.sh`) | Abbruch, App unverändert |
-| Neue Farbe | Inaktive Farbe bekommt das Image, der Worker das neue Worker-Image (er ist nicht blue/green, ADR 0005); `preview.notebook.localhost` zeigt darauf. Vorher prüft das Skript am Plan, dass die aktive Farbe, Caddy und das Netz unverändert bleiben | Exit 6, nichts angewendet, Stand zurückgeschrieben |
+| Neue Farbe | Inaktive Farbe bekommt das Image, der Worker das neue Worker-Image (er ist nicht blue/green, ADR 0005); `preview.notebook.localhost` zeigt darauf. Vorher prüft das Skript am Plan, dass die aktive Farbe, ihre Route, Caddy und das Netz unverändert bleiben | Exit 6, nichts angewendet, Stand zurückgeschrieben |
 | Gate 1: Health | `tofu apply` wartet auf „healthy“ (Supabase erreichbar, Schlüssel gültig) | Exit 3, vorheriger Stand wiederhergestellt¹ |
 | Gate 2: Smoke | `scripts/smoke.sh` gegen die Preview: Login, CSRF-Abweisung, Notebook anlegen, wiederfinden, Session-Refresh nach Ablauf, Quelle hochladen → vom Worker verarbeitet (`ready`) → löschen ohne Datei-Reste, Logout | Exit 4, vorheriger Stand wiederhergestellt¹ |
-| Umschalten | `notebook.localhost` → neue Farbe (Caddy-Reload, laufende Requests laufen zu Ende); danach muss `notebook.localhost` die neue Farbe melden | Exit 5, alte Farbe bleibt bzw. wird wieder aktiv¹ |
+| Umschalten | `notebook.localhost` → neue Farbe (Routen-Datei atomar ersetzt, kein Caddy-Reload; laufende Requests laufen zu Ende); danach muss `notebook.localhost` die neue Farbe melden | Exit 5, alte Farbe bleibt bzw. wird wieder aktiv¹ |
 
 ¹ Auch die Wiederherstellung läuft über die Plan-Prüfung. Lehnt sie den Plan ab, meldet das Skript eine WARNUNG:
 Stand ist zurückgeschrieben, aber nicht angewendet → `make up` bzw. [drift.md](drift.md).

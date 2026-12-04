@@ -30,7 +30,8 @@ app_env() {
 # Plan erstellen, prüfen, anwenden. $1 = Farbe, deren Container unverändert bleiben MUSS – oder „alle“.
 # So fasst ein Release nie versehentlich die aktive Farbe an (z. B. durch Provider-Diffs oder globale Werte).
 # Caddy und das Netz dürfen nur neu entstehen (erster Start), nie ersetzt oder gelöscht werden – das wäre ein
-# Ausfall; solche Änderungen gehören in ein bewusstes `make up`.
+# Ausfall; solche Änderungen gehören in ein bewusstes `make up`. Die Route der aktiven Farbe ändert sich nur beim
+# Umschalten (geschützt = „alle“).
 # Rückgabe: 0 ok, 10 Plan fehlgeschlagen, 11 Plan verletzt den Schutz, 12 apply fehlgeschlagen (z. B. Health)
 anwenden() {
   local geschuetzt="$1" plan=.runtime/release.tfplan
@@ -40,10 +41,11 @@ anwenden() {
        | select(
            (.type == "docker_container" and .name == "web" and ($g == "alle" or .index == $g)
              and .change.actions != ["no-op"])
-           or ((.address | endswith("docker_container.caddy") or endswith("docker_network.stack"))
+           or ((.address | endswith("docker_container.caddy") or endswith("docker_network.stack")
+                or (endswith("terraform_data.route[\"aktiv\"]") and $g != "alle"))
              and (.change.actions | index("delete"))))
       ] | length == 0' >/dev/null; then
-    echo "FEHLER: Plan würde laufende Container ändern (geschützt: ${geschuetzt:-keine}, Caddy, Netz) – abgebrochen" >&2
+    echo "FEHLER: Plan würde laufende Container oder die aktive Route ändern (geschützt: ${geschuetzt:-keine}, Caddy, Netz) – abgebrochen" >&2
     bash scripts/tofu.sh show "$plan" >&2 || true
     return 11
   fi
@@ -54,9 +56,17 @@ anwenden() {
 # wiese der Stand evtl. die falsche Farbe als aktiv aus (z. B. nach einem abgebrochenen Release), oder Code-
 # Änderungen an Modul/Caddy bzw. Drift würden mit dem Release ungeprüft die aktive Route ändern.
 stack_unveraendert() {
-  local rc=0
+  local rc=0 route soll ist
   bash scripts/tofu.sh plan -input=false -detailed-exitcode >/dev/null || rc=$?
   [ "$rc" = 0 ] || fehler "Stack weicht vom Release-Stand ab (Plan-Code $rc: Drift, geänderter Modul-/Caddy-Code oder abgebrochenes Release) – nichts geändert; siehe docs/runbooks/drift.md" 6
+  # Die Routen-Dateien sieht der Plan nicht (sonst wäre er nach jedem Umschalten nicht leer): Inhalt selbst prüfen.
+  # Zeigt eine von Hand geänderte Route auf die laut Stand inaktive Farbe, würde das Release genau die Farbe
+  # ersetzen, die gerade den Verkehr bedient.
+  for route in aktiv preview; do
+    soll=$(stand_lesen | jq -r --arg r "$route" 'if $r == "aktiv" then .active_color else .preview_color end // ""')
+    ist=$(cat "$LIVE/.runtime/caddy/$route" 2>/dev/null || echo "(fehlt)")
+    [ "$ist" = "$soll" ] || fehler "Route „$route“ zeigt auf „$ist“, laut Release-Stand „$soll“ – nichts geändert; siehe docs/runbooks/drift.md" 6
+  done
 }
 
 # Früheren Stand wiederherstellen – ebenfalls über die Schutzprüfung, nie per blindem apply.

@@ -3,7 +3,8 @@
 #
 #   1. Images everlast-web:<sha> und everlast-worker:<sha> bauen, falls nicht vorhanden
 #      (Etappe 5: signierte Images aus GHCR + cosign verify)
-#   2. Vorprüfung: Existiert der Stack schon, muss der Plan mit dem aktuellen Stand leer sein → sonst Exit 6
+#   2. Vorprüfung: Existiert der Stack schon, muss der Plan mit dem aktuellen Stand leer sein und die Routen-Dateien
+#      müssen dem Stand entsprechen → sonst Exit 6
 #      Migrationen anwenden (Expand/Contract – beide App-Versionen müssen mit dem neuen Schema laufen),
 #      Passwort der Worker-Rolle setzen
 #   3. Neue Version in der INAKTIVEN Farbe starten; preview.notebook.localhost zeigt darauf. Der Worker (nicht

@@ -13,13 +13,13 @@ variable "colors" {
 }
 
 variable "active_color" {
-  description = "Farbe hinter notebook.localhost (null = noch keine; dann antwortet Caddy mit 503)."
+  description = "Farbe hinter notebook.localhost (null = noch keine; dann antwortet Caddy mit 502)."
   type        = string
   default     = null
 }
 
 variable "preview_color" {
-  description = "Farbe hinter preview.notebook.localhost: während eines Releases die neue, danach die alte (Rollback-Ziel)."
+  description = "Farbe hinter preview.notebook.localhost: während eines Releases die neue, danach die alte (Rollback-Ziel); null → 502."
   type        = string
   default     = null
 }

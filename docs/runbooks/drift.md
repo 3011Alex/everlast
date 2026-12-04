@@ -27,6 +27,16 @@ Release-Stand leer ist. Ursachen:
 
 - **Drift** (siehe oben) → beheben, dann erneut.
 - **Geänderter Stack-Code** (Modul, Caddy-Vorlage) → Plan lesen und bewusst `make up`.
+- **Routen-Datei weicht ab** („Route „aktiv“ zeigt auf …“): `infra/live/local/.runtime/caddy/aktiv` bzw.
+  `preview` wurde von Hand geändert oder gelöscht, oder ein Apply brach mitten im Umschalten ab. Den Plan sieht
+  das nicht. Welche Farbe tatsächlich antwortet, zeigt der Health-Aufruf unten. Wieder auf den Stand bringen:
+  `bash scripts/tofu.sh apply -replace='module.stack.terraform_data.route["aktiv"]'` (bzw. `["preview"]`).
+  Soll die andere Farbe aktiv sein, ist das ein Rollback: `make rollback`, nicht die Datei von Hand ändern.
+  `make up` repariert die Dateien nicht (der Plan ist ja leer). Brach ein Apply mitten im Umschalten hart ab
+  (SIGKILL), kann die Datei schon umgeschaltet sein, der State aber nicht: Stand auf den State-Stand bringen
+  (Plan leer) und dann wie oben `-replace` – das schaltet den Verkehr auf die Farbe laut Stand. Die Farbe laut
+  State (er ist verschlüsselt) zeigt `bash scripts/tofu.sh state show 'module.stack.terraform_data.route["aktiv"]'`
+  unter `triggers_replace`.
 - **Abgebrochenes Release** (Ctrl-C mitten im Umschalten): `release.auto.tfvars.json` beschreibt dann nicht mehr,
   was läuft. Welche Farbe tatsächlich aktiv ist, zeigt
   `curl --connect-to ::127.0.0.1:8080 -s http://notebook.localhost/api/health`; `active_color`/`preview_color` in
@@ -37,6 +47,8 @@ Release-Stand leer ist. Ursachen:
 
 - Änderungen an Caddy zur Laufzeit über die Admin-API (nur im Container erreichbar). Der Health-Check über
   `notebook.localhost` zeigt aber, ob die richtige Farbe antwortet.
+- Geänderte Routen-Dateien erkennt nicht `tofu plan`, sondern die Vorprüfung von `make release`/`make rollback`
+  (siehe oben).
 - Datenbank-Drift: dafür gibt es `scripts/db-parity.sh` (siehe ADR 0003).
 
 ## State-Passphrase verloren

@@ -2,9 +2,9 @@
 {
 	admin localhost:2019
 	auto_https off
-	# Reload übernimmt den Listener; laufende Requests der alten Konfiguration werden zu Ende bedient. Laut Doku
-	# schließt Caddy sie nach grace_period hart – beobachtet mit Caddy 2.11.9: nicht. e2e prüft es mit einem
-	# Request, der mehr als 12 s nach dem Umschalten endet (ein Caddy-Update, das das ändert, fällt dort auf).
+	# Reload nur bei Änderungen am Stack (make up), nie beim Umschalten (siehe unten): Caddy öffnet bei jedem
+	# Reload einen neuen Listener (SO_REUSEPORT) und verliert dabei vereinzelt frische Verbindungen
+	# (caddyserver/caddy#8461, ADR 0004)
 	grace_period 10s
 }
 
@@ -21,22 +21,20 @@
 	}
 }
 
+# Umschalten ohne Reload: Die Farbe steht in einer Datei, die Caddy bei jedem Request liest; OpenTofu ersetzt sie
+# atomar (terraform_data.route). Leer (noch kein Release) → 502.
+# - Absoluter Pfad nötig: {file.name} ohne „/“ schreibt der Caddyfile-Adapter zu einem Pfad-Platzhalter um.
+# - Keine Health-Checks hier: Ihr Zustand hinge am Platzhalter-Text, gälte also für beide Farben gemeinsam.
 http://notebook.localhost {
 	import sicherheit
-%{ if active != null ~}
-	reverse_proxy everlast-web-${active}:3000
-%{ else ~}
-	respond "Noch kein Release aktiv" 503
-%{ endif ~}
+	reverse_proxy everlast-web-{file./etc/caddy/aktiv}:3000
 }
 # Alle anderen Hosts: 404 statt leerer Antwort
 http:// {
 	import sicherheit
 	respond "Unbekannter Host" 404
 }
-%{ if preview != null }
 http://preview.notebook.localhost {
 	import sicherheit
-	reverse_proxy everlast-web-${preview}:3000
+	reverse_proxy everlast-web-{file./etc/caddy/preview}:3000
 }
-%{ endif ~}
