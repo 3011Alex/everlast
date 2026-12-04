@@ -61,9 +61,11 @@ fi
 pruefe "root gesperrt" bash -c '[ "$(passwd -S root | cut -d" " -f2)" = L ]'
 for u in ubuntu ssm-user; do
   id "$u" >/dev/null 2>&1 || continue
-  pruefe "sudo: $u ohne Freibrief" bash -c '! sudo -l -U "$1" | grep -qE "\(ALL( : ALL)?\) (NOPASSWD: )?ALL"' _ "$u"
+  pruefe "sudo: $u nichts ohne Passwort" bash -c '! sudo -l -U "$1" | grep -q "NOPASSWD"' _ "$u"
+  pruefe "$u: Passwort gesperrt (sudo per Gruppe damit wirkungslos)" bash -c '[ "$(passwd -S "$1" | cut -d" " -f2)" = L ]' _ "$u"
   pruefe "$u nicht in Gruppe docker (wäre root)" bash -c '! id -nG "$1" | grep -qw docker' _ "$u"
 done
+pruefe "sudo: Datei des SSM-Agents ohne Regel vorhanden (sonst legt er sie neu an)" bash -c   '[ -f /etc/sudoers.d/ssm-agent-users ] && ! grep -qv "^#" /etc/sudoers.d/ssm-agent-users'
 pruefe "sudo: use_pty" bash -c 'sudo -l -U root | grep -q use_pty'
 
 # ── Kernel ───────────────────────────────────────────────────────────────────────────────────────

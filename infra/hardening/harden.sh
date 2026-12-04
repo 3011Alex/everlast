@@ -97,17 +97,25 @@ else
 fi
 
 # ── Konten: root gesperrt, kein Freibrief per sudo ───────────────────────────────────────────────
-if [ "$(passwd -S root | cut -d' ' -f2)" != L ]; then
-  passwd -l root >/dev/null
+# Auch ubuntu und ssm-user ohne nutzbares Passwort: Dann bleibt sudo über die Gruppe „sudo“ (mit Passwort) wirkungslos.
+for u in root ubuntu ssm-user; do
+  id "$u" >/dev/null 2>&1 || continue
+  if [ "$(passwd -S "$u" | cut -d' ' -f2)" != L ]; then
+    passwd -l "$u" >/dev/null
+    geaendert=$((geaendert + 1))
+  fi
+done
+# Der SSM-Agent gibt ssm-user „NOPASSWD:ALL“, cloud-init dasselbe dem Konto ubuntu. Verwaltung läuft stattdessen
+# über SSM Run Command (als root, jede Ausführung in CloudTrail); eine Sitzung als ssm-user bleibt ohne root.
+# Die Datei des Agents bleibt mit nur einem Kommentar stehen, wie es die AWS-Doku zum Entzug der Rechte beschreibt –
+# der Agent legt sie nur an, wenn sie fehlt.
+schreiben /etc/sudoers.d/ssm-agent-users 440 visudo -cqf <<'EOF' || true
+#User rules for ssm-user
+EOF
+if [ -e /etc/sudoers.d/90-cloud-init-users ]; then
+  rm -f /etc/sudoers.d/90-cloud-init-users
   geaendert=$((geaendert + 1))
 fi
-# Das SSM-Agent legt für ssm-user „NOPASSWD:ALL“ an, cloud-init dasselbe für ubuntu. Verwaltung läuft stattdessen
-# über SSM Run Command (als root, jede Ausführung in CloudTrail); die Sitzung als ssm-user bleibt ohne root.
-# ssm-user vorab anlegen: Existiert er, legt der Agent weder ihn noch seine sudoers-Datei an.
-id ssm-user >/dev/null 2>&1 || { useradd -m -s /bin/bash ssm-user; geaendert=$((geaendert + 1)); }
-for f in /etc/sudoers.d/ssm-agent-users /etc/sudoers.d/90-cloud-init-users; do
-  [ -e "$f" ] && { rm -f "$f"; geaendert=$((geaendert + 1)); }
-done
 schreiben /etc/sudoers.d/10-everlast 440 visudo -cqf <<'EOF' || true
 # Verwaltet von infra/hardening/harden.sh
 Defaults use_pty
