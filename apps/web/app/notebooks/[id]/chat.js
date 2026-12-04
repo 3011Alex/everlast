@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { startTransition, useState } from 'react';
 import { sseLesen } from '../../../lib/sse.js';
 
 const MELDUNGEN = {
@@ -12,8 +12,9 @@ const MELDUNGEN = {
 };
 
 // Frage stellen und die Antwort live anzeigen. Gespeichert wird serverseitig; danach lädt der Verlauf neu.
+// children: der gespeicherte Verlauf – die laufende Frage steht im selben Scrollbereich darunter.
 // Die Antwort bleibt reiner Text (kein Markdown, keine Links): eine präparierte Quelle kann so nichts einbetten.
-export default function Chat({ notebookId }) {
+export default function Chat({ notebookId, children }) {
   const router = useRouter();
   const [frage, setFrage] = useState('');
   const [gestellt, setGestellt] = useState('');
@@ -29,6 +30,7 @@ export default function Chat({ notebookId }) {
     setFehler(null);
     setLaeuft(true);
     setAnsage('Antwort läuft …');
+    let fertig = false;
     try {
       const res = await fetch('/api/chat', {
         method: 'POST',
@@ -48,11 +50,15 @@ export default function Chat({ notebookId }) {
         }
         if (event === 'fertig') {
           ende = true;
+          fertig = true;
           setFrage('');
-          setGestellt('');
-          setAntwort('');
           setAnsage('Antwort fertig.');
-          router.refresh();
+          // Erst leeren, wenn der neu geladene Verlauf da ist – sonst verschwindet die Antwort kurz
+          startTransition(() => {
+            router.refresh();
+            setGestellt('');
+            setAntwort('');
+          });
         }
       }
       if (!ende) setFehler('Verbindung unterbrochen – die Antwort wurde nicht gespeichert.');
@@ -60,17 +66,19 @@ export default function Chat({ notebookId }) {
       setFehler('Verbindung unterbrochen.');
     } finally {
       setLaeuft(false);
+      if (!fertig) setAnsage(''); // sonst wird „Antwort läuft …“ bei der nächsten Frage nicht erneut angesagt
     }
   }
 
   return (
     <>
-      {gestellt && (
+      <div className="verlauf">
         <div className="verlauf-inhalt">
-          <p className="blase frage">{gestellt}</p>
-          {(laeuft || antwort) && <p className="blase antwort">{antwort || '…'}</p>}
+          {children}
+          {gestellt && <p className="blase frage">{gestellt}</p>}
+          {gestellt && (laeuft || antwort) && <p className="blase antwort">{antwort || '…'}</p>}
         </div>
-      )}
+      </div>
       {fehler && <p className="meldung" role="alert">{fehler}</p>}
       <p className="nur-vorlesen" aria-live="polite">{ansage}</p>
       <form className="eingabe" onSubmit={absenden}>

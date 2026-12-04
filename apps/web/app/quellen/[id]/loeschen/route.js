@@ -16,5 +16,6 @@ export async function POST(request, { params }) {
   const { error: dateiFehler } = await sb.storage.from('sources').remove([quelle.storage_path]);
   if (dateiFehler) return weiterleiten(`/notebooks/${quelle.notebook_id}?fehler=fehler`);
   const { error } = await sb.from('sources').delete().eq('id', id);
-  return weiterleiten(`/notebooks/${quelle.notebook_id}${error ? '?fehler=fehler' : ''}`);
+  // ansicht=quellen: auf dem Handy bleibt die Liste sichtbar, aus der gelöscht wurde
+  return weiterleiten(`/notebooks/${quelle.notebook_id}?${error ? 'fehler=fehler' : 'ansicht=quellen'}`);
 }

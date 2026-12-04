@@ -45,10 +45,34 @@ export default async function Notebook({ params, searchParams }) {
     .limit(100);
   const nachrichten = (neueste ?? []).reverse();
 
-  // Handy-Ansicht: der Lösch-Dialog steht bei den Quellen; sonst die gewählte, sonst wo gerade etwas zu tun ist
-  const start = loeschen ? 'quellen'
+  // Handy-Ansicht: Lösch-Dialog und Fehler (Hochladen, Löschen, Erneut) gehören zu den Quellen; sonst die gewählte,
+  // sonst wo gerade etwas zu tun ist
+  const start = loeschen || fehler ? 'quellen'
     : ['quellen', 'chat'].includes(ansicht) ? ansicht
       : laeuft || quellen.length === 0 ? 'quellen' : 'chat';
+
+  const chatBereit = !laeuft && quellen.some((q) => q.status === 'ready');
+  // Gespeicherter Verlauf; mit Chat steht die laufende Frage im selben Scrollbereich darunter
+  const verlauf = (
+    <>
+      {nachrichten.length === 0 && <p className="leer">Noch keine Fragen. Die Antworten stützen sich nur auf die Quellen dieses Notebooks.</p>}
+      {/* Antworten als reiner Text: React escapt, kein Markdown – eine Quelle kann nichts einbetten */}
+      {nachrichten.map((n) => (n.role === 'user'
+        ? <p key={n.id} className="blase frage" data-rolle={n.role}>{n.content}</p>
+        : (
+          <div key={n.id} className="blase antwort" data-rolle={n.role}>
+            <p>{n.content}</p>
+            {n.citations.length > 0 && (
+              <ol className="zitate" data-zitate>
+                {n.citations.map((z) => (
+                  <li key={z.n}><b>[{z.n}]</b> {z.titel}{z.page ? `, S. ${z.page}` : ''}</li>
+                ))}
+              </ol>
+            )}
+          </div>
+        )))}
+    </>
+  );
 
   return (
     <>
@@ -105,30 +129,16 @@ export default async function Notebook({ params, searchParams }) {
           </section>
           <section className="panel panel-chat" aria-labelledby="chat-titel">
             <h2 id="chat-titel" className="nur-vorlesen">Chat</h2>
-            <div className="verlauf">
-              <div className="verlauf-inhalt">
-                {nachrichten.length === 0 && <p className="leer">Noch keine Fragen. Die Antworten stützen sich nur auf die Quellen dieses Notebooks.</p>}
-                {/* Antworten als reiner Text: React escapt, kein Markdown – eine Quelle kann nichts einbetten */}
-                {nachrichten.map((n) => (n.role === 'user'
-                  ? <p key={n.id} className="blase frage" data-rolle={n.role}>{n.content}</p>
-                  : (
-                    <div key={n.id} className="blase antwort" data-rolle={n.role}>
-                      <p>{n.content}</p>
-                      {n.citations.length > 0 && (
-                        <ol className="zitate" data-zitate>
-                          {n.citations.map((z) => (
-                            <li key={z.n}><b>[{z.n}]</b> {z.titel}{z.page ? `, S. ${z.page}` : ''}</li>
-                          ))}
-                        </ol>
-                      )}
-                    </div>
-                  )))}
-              </div>
-            </div>
             {/* Der Meta-Refresh oben würde einen laufenden Chat abbrechen – deshalb erst nach der Verarbeitung */}
-            {laeuft ? <p className="chat-hinweis">Quellen werden verarbeitet – der Chat ist gleich verfügbar.</p>
-              : quellen.some((q) => q.status === 'ready') ? <Chat notebookId={id} />
-                : <p className="chat-hinweis">Sobald eine Quelle bereit ist, kannst du hier Fragen stellen.</p>}
+            {chatBereit ? <Chat notebookId={id}>{verlauf}</Chat> : (
+              <>
+                <div className="verlauf"><div className="verlauf-inhalt">{verlauf}</div></div>
+                <p className="chat-hinweis">
+                  {laeuft ? 'Quellen werden verarbeitet – der Chat ist gleich verfügbar.'
+                    : 'Sobald eine Quelle bereit ist, kannst du hier Fragen stellen.'}
+                </p>
+              </>
+            )}
           </section>
         </Ansicht>
       </main>

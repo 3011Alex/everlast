@@ -25,7 +25,8 @@ drei Entwürfen (Werkbank, Lesesaal, Leitstand). Umgesetzt in einem Stylesheet o
 |---|---|---|
 | `--grund` | `#f6f7f9` | Seitenhintergrund |
 | `--flaeche` | `#ffffff` | Karten, Kopfzeile, Eingaben |
-| `--linie` / `--linie-stark` | `#e5e7eb` / `#d1d5db` | Rahmen / Eingabe-Rahmen |
+| `--linie` / `--linie-stark` | `#e5e7eb` / `#d1d5db` | Rahmen / Knopf-Rahmen |
+| `--rahmen-feld` | `#8c939d` | Eingabefelder, Upload-Feld (3,1:1 auf Weiß, WCAG 1.4.11) |
 | `--text` / `--text-leise` | `#111827` / `#4b5563` | Text / Nebentext (7,6:1 auf Weiß) |
 | `--akzent` / `--akzent-dunkel` | `#1d4ed8` / `#1e3a8a` | Knöpfe, Links, eigene Fragen / Hover |
 | `--ok-*` | `#166534` auf `#dcfce7` | Status „bereit“ |
@@ -54,10 +55,11 @@ Alle Textfarben erreichen mindestens 4,5:1 auf ihrem Grund.
 
 - **Ab 900 px:** zwei Spalten (`23rem | 1fr`) mit eigenem Scrollbereich; der Verlauf beginnt unten
   (`column-reverse`).
-- **Unter 900 px:** eine Spalte, Umschalter „Quellen · n | Chat“ (`aria-pressed`). Beide Panels bleiben im HTML,
+- **Unter 900 px:** eine Spalte, Umschalter „Quellen · n | Chat“ (`aria-pressed`; ohne JS ein GET-Formular). Beide Panels bleiben im HTML,
   der Chat bleibt montiert, damit eine laufende Antwort beim Umschalten nicht abbricht. Die Wahl steht in
   `?ansicht=` und übersteht so den Meta-Refresh. Ohne Wahl startet die Ansicht bei den Quellen, solange etwas
-  verarbeitet wird oder keine Quelle da ist, sonst beim Chat.
+  verarbeitet wird, keine Quelle da ist oder eine Fehlermeldung steht, sonst beim Chat. Nach dem Löschen einer
+  Quelle leitet die Route mit `?ansicht=quellen` zurück.
 - Die Panel-Überschrift „Quellen · n“ ist auf dem Handy nur für Screenreader da, der Umschalter nennt sie schon.
 - Lange Titel und Dateinamen brechen um (`overflow-wrap: anywhere`), Grid-Spalten sind `minmax(0, 1fr)`.
 - Geprüft bei 390 px und 1280 px.
