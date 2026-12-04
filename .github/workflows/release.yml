@@ -8,10 +8,16 @@ name: release
 
 on:
   push:
-    branches: [main, etappe-5-release-pipeline] # TEMP: Branch-Lauf vor dem Merge, wird wieder entfernt
+    branches: [main]
   workflow_dispatch:
 
 permissions: {}
+
+# Läufe desselben Commits nacheinander (sie schreiben dasselbe Tag :<sha>); verschiedene Commits laufen parallel,
+# keiner wird verdrängt – jeder Commit auf main bekommt seine signierten Images
+concurrency:
+  group: release-${{ github.sha }}
+  cancel-in-progress: false
 
 env:
   MISE_VERSION: "2026.12.2"
@@ -117,7 +123,7 @@ jobs:
         run: |
           repo="ghcr.io/3011alex/everlast-$APP"
           ref=$(cat "ref-$APP.txt")
-          [[ "$ref" =~ ^$repo@sha256:[0-9a-f]{64}$ ]] || { echo "::error::unerwartete Referenz: $ref"; exit 1; }
+          [[ "$ref" =~ ^"$repo"@sha256:[0-9a-f]{64}$ ]] || { echo "::error::unerwartete Referenz: $ref"; exit 1; }
           printf %s "$GHCR_TOKEN" | cosign login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           # Unabhängig vom Artefakt: Der Digest muss der sein, den der Bau-Job für diesen Commit gepusht hat
           digest=$(docker buildx imagetools inspect "$repo:$GITHUB_SHA" --format '{{json .Manifest}}' | jq -r .digest)
