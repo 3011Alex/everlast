@@ -16,15 +16,19 @@ const MELDUNGEN = {
 export default function Chat({ notebookId }) {
   const router = useRouter();
   const [frage, setFrage] = useState('');
+  const [gestellt, setGestellt] = useState('');
   const [antwort, setAntwort] = useState('');
   const [laeuft, setLaeuft] = useState(false);
   const [fehler, setFehler] = useState(null);
+  const [ansage, setAnsage] = useState('');
 
   async function absenden(e) {
     e.preventDefault();
+    setGestellt(frage);
     setAntwort('');
     setFehler(null);
     setLaeuft(true);
+    setAnsage('Antwort läuft …');
     try {
       const res = await fetch('/api/chat', {
         method: 'POST',
@@ -45,7 +49,9 @@ export default function Chat({ notebookId }) {
         if (event === 'fertig') {
           ende = true;
           setFrage('');
+          setGestellt('');
           setAntwort('');
+          setAnsage('Antwort fertig.');
           router.refresh();
         }
       }
@@ -58,12 +64,21 @@ export default function Chat({ notebookId }) {
   }
 
   return (
-    <form onSubmit={absenden}>
-      <textarea name="frage" aria-label="Frage" required maxLength={2000} rows={3} value={frage}
-        onChange={(e) => setFrage(e.target.value)} disabled={laeuft} />
-      <button disabled={laeuft || !frage.trim()}>{laeuft ? 'Antwort läuft …' : 'Fragen'}</button>
-      {antwort && <p aria-live="polite" style={{ whiteSpace: 'pre-wrap' }}>{antwort}</p>}
-      {fehler && <p role="alert">{fehler}</p>}
-    </form>
+    <>
+      {gestellt && (
+        <div className="verlauf-inhalt">
+          <p className="blase frage">{gestellt}</p>
+          {(laeuft || antwort) && <p className="blase antwort">{antwort || '…'}</p>}
+        </div>
+      )}
+      {fehler && <p className="meldung" role="alert">{fehler}</p>}
+      <p className="nur-vorlesen" aria-live="polite">{ansage}</p>
+      <form className="eingabe" onSubmit={absenden}>
+        <label htmlFor="frage" className="nur-vorlesen">Frage zu deinen Quellen</label>
+        <textarea id="frage" name="frage" required maxLength={2000} rows={2} value={frage} placeholder="Frage zu deinen Quellen …"
+          onChange={(e) => setFrage(e.target.value)} disabled={laeuft} />
+        <button className="knopf" disabled={laeuft || !frage.trim()}>{laeuft ? 'Läuft …' : 'Fragen'}</button>
+      </form>
+    </>
   );
 }
