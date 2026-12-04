@@ -36,6 +36,13 @@ make e2e                     # Release-Prozess Ende-zu-Ende nachweisen (wie in C
 
 Release, Rollback und Drift: [docs/runbooks](docs/runbooks).
 
+Cloud-Module (AWS-Organisation u. a.) werden nie angewendet, nur geprüft ([ADR 0008](docs/adr/0008-cloud-nur-plan.md)):
+
+```bash
+bash scripts/cloud-plan.sh management   # Plan ohne Konto: Dummy-Zugangsdaten, leerer State
+tofu -chdir=infra/modules/aws-org test  # Sicherheitsinvarianten mit mock_provider
+```
+
 ## Roadmap
 
 | Etappe | Inhalt | Stand |
@@ -45,7 +52,7 @@ Release, Rollback und Drift: [docs/runbooks](docs/runbooks).
 | 3 | Lokaler Stack mit OpenTofu, Blue/Green, Release-Gates | ✅ |
 | 4 | App: Upload und Ingestion ✅, Chat mit Zitaten ✅, Löschen und Sentry ✅, UI | in Arbeit |
 | 5 | Release-Pipeline: GHCR, Trivy-Gate, SBOM, Signatur (cosign keyless), signierte Ende-zu-Ende-Strecke | ✅ |
-| 6 | Cloud-Module (nur Plan), Host-Hardening | offen |
+| 6 | Cloud-Module (nur Plan): AWS-Organisation, OIDC, State ✅, Host-Hardening, Worker und Edge | in Arbeit |
 | 7 | Doku, Runbooks, ADRs | offen |
 
 Entscheidungen: [docs/adr](docs/adr).

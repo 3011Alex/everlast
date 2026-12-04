@@ -37,8 +37,17 @@ updates:
     commit-message:
       prefix: "deps"
 
+  # Provider-Versionen und Lockfiles aller Roots und Module
   - package-ecosystem: opentofu
-    directory: /infra/live/local
+    directories:
+      - /infra/live/local
+      - /infra/live/bootstrap
+      - /infra/live/management
+      - /infra/live/log-archive
+      - /infra/modules/aws-bootstrap
+      - /infra/modules/aws-org
+      - /infra/modules/aws-log-archive
+      - /infra/modules/local-stack
     schedule:
       interval: weekly
     cooldown:

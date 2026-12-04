@@ -39,6 +39,8 @@ tfplan
 *.plan
 crash.log
 crash.*.log
+# Werte für den Apply in CI (scripts/cloud-apply.sh)
+ci.auto.tfvars
 
 # Supabase (lokal)
 supabase/.branches/
