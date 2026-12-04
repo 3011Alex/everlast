@@ -12,7 +12,8 @@ fehler() { echo "FEHLER: $1" >&2; exit "${2:-1}"; }
 # Lokal wird nie signiert: Keyless-Signaturen tragen die Identität ins öffentliche Rekor-Log.
 REGISTRY=ghcr.io/3011alex
 TAG_UNSIGNIERT=e2e-unsigniert # absichtlich nie signiert – Negativtest des Gates (e2e.sh)
-SIGNATUR_IDENTITAET=https://github.com/3011Alex/everlast/.github/workflows/release.yml@refs/heads/main
+# release.yml setzt die Identität des eigenen Laufs (auf main genau dieser Wert)
+SIGNATUR_IDENTITAET="${SIGNATUR_IDENTITAET:-https://github.com/3011Alex/everlast/.github/workflows/release.yml@refs/heads/main}"
 SIGNATUR_AUSSTELLER=https://token.actions.githubusercontent.com
 
 # Gilt nur, wenn release.yml auf main für genau diesen Commit eine SBOM-Attestation signiert hat.

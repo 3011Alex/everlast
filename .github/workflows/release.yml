@@ -7,7 +7,7 @@ name: release
 
 on:
   push:
-    branches: [main]
+    branches: [main, etappe-5-release-pipeline] # TEMP: Branch-Lauf vor dem Merge, wird wieder entfernt
   workflow_dispatch:
 
 permissions: {}
@@ -148,6 +148,8 @@ jobs:
       - name: Release mit Gate Signatur, Umschalten unter Last, Rollback, Drift, Gate-Negativtests
         env:
           QUELLE: ghcr
+          # Signiert von genau diesem Workflow auf diesem Ref (auf main: …/release.yml@refs/heads/main)
+          SIGNATUR_IDENTITAET: https://github.com/${{ github.workflow_ref }}
         run: make e2e
       - name: Diagnose
         if: failure()
