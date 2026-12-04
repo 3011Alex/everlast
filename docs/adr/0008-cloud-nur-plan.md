@@ -1,0 +1,47 @@
+# ADR 0008 – Cloud als Code, nur geplant: AWS-Organisation ohne Control Tower, OIDC, Plan ohne Konto
+
+- Status: angenommen
+- Datum: 2026-12-04
+
+## Kontext
+
+Die Cloud-Seite (AWS-Organisation, Worker, Vercel, Supabase, Cloudflare) soll als Code vorliegen und prüfbar sein,
+ohne dass es echte Konten gibt: Es wird nichts angewendet. Gesucht ist ein Nachweis, der mehr ist als „sieht
+plausibel aus“, aber keine Eigenlösung, die echte Konten nur simuliert.
+
+## Entscheidung
+
+**Organisation mit Organizations-as-Code statt Control Tower.**
+- `modules/aws-org` legt alles selbst an, mit wenigen eigenen Teilen:
+  - Organisation, zwei OUs (Security, Workloads), vier Konten;
+  - zwei SCPs: nur EU-Regionen mit Ausnahmen für globale Dienste nach den aws-samples, und ein Grundschutz (Organisation nicht verlassen, keine IAM-User und keine Access-Keys);
+  - zentrale Root-Verwaltung, Identity Center (Gruppen, Permission-Sets, Zuweisungen), Organisations-Trail, Budget.
+- Control Tower bringt eine Landing Zone mit vielen eigenen Ressourcen (Config, StackSets, eigene Rollen). Die lässt sich nur teilweise als Code verwalten und nicht ohne Konto prüfen. Für vier Konten wäre das mehr Maschinerie als Nutzen.
+- SCPs wirken nicht auf das Management-Konto. Dort laufen deshalb nur Organisation, Identity Center und Billing, keine Workloads.
+
+**CI ohne langlebige Schlüssel.** `modules/aws-bootstrap` legt den GitHub-OIDC-Provider und zwei Rollen an. Ihr Vertrauen hängt allein am exakten `sub`-Claim (`StringEquals`, nie Wildcards):
+
+| Rolle | `sub` | Rechte |
+|---|---|---|
+| plan | `repo:3011Alex/everlast:pull_request` | `ReadOnlyAccess` + `kms:Decrypt` für den State; plant mit `-lock=false` |
+| apply | `repo:3011Alex/everlast:environment:prod` | `AdministratorAccess` im Management-Konto; Environment `prod` nur von `main`, mit Freigabe |
+
+Der Apply-Job in `infra.yml` ist vorbereitet, läuft aber ohne die Repo-Variable `AWS_APPLY_ROLE_ARN` nie.
+
+**State.** Für jeden Cloud-Root gilt:
+- Der State liegt in S3 mit SSE-KMS (eigener Schlüssel mit Rotation), mit Versionierung, nur über TLS und mit Locking per `use_lockfile` (kein DynamoDB).
+- Clientseitige State-Verschlüsselung (wie lokal, ADR 0001) gibt es hier bewusst nicht. Der Zugriff ist ohnehin an IAM und KMS gebunden, und ein zweiter Schlüssel müsste genau dort wieder abgelegt werden.
+
+**Nachweis ohne Konto.** Drei Prüfungen ersetzen den echten Apply.
+1. `tofu test` mit `mock_provider` prüft die Sicherheitsinvarianten jedes Moduls, darunter:
+   - SCP-Regionen samt Ausnahmen und SCPs an der Root;
+   - exakter OIDC-`sub`, mit Negativtest gegen Wildcards;
+   - Härtung der Buckets und KMS-Rotation.
+2. `scripts/cloud-plan.sh` plant jeden Root mit Dummy-Zugangsdaten gegen einen leeren State. Das Ergebnis steht in der Job-Zusammenfassung von `infra.yml`. Das funktioniert nur, weil die Module keine Data Sources mit API-Aufrufen haben (`aws_caller_identity`, `aws_ami` …) und Policies per `jsonencode` gebaut werden.
+3. `tflint` mit AWS-Regeln und Trivy-Misconfig (`security.yml`).
+
+## Konsequenzen
+
+- **Nicht geprüft** ist, was nur ein echtes Konto zeigt: Limits, Rechte zur Laufzeit, Reihenfolgen beim ersten Apply, Eigenheiten der APIs. Das Runbook [erster-apply.md](../runbooks/erster-apply.md) beschreibt die manuellen Schritte und die Reihenfolge.
+- **Geheimnisse im State:** Wo ein Provider sie verlangt, stehen sie im State. Werte, die OpenTofu nicht braucht, setzt das Runbook direkt. Den State lesen kann auch die Plan-Rolle, also jeder, der einen PR aus einem Branch dieses Repos öffnet. Bei einem Team-Repo gehörten Plan-Läufe mit State deshalb hinter eine Freigabe.
+- Member-Konten (dev, prod, log-archive) plant die Plan-Rolle des Management-Kontos nicht. Dafür bräuchte jedes Konto eine eigene Leserolle. Das ist der nächste Schritt, sobald es die Konten gibt.

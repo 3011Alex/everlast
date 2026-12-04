@@ -1,0 +1,113 @@
+name: infra
+
+# Cloud-Module (AWS-Organisation, Worker, Edge) werden nie angewendet: geprüft per tofu test (mock_provider), tflint,
+# Trivy (security.yml) und einem Plan ohne Konto. Der Apply-Job ist vorbereitet, aber ohne Rolle inaktiv (ADR 0008).
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      root:
+        description: Cloud-Root für den Apply
+        type: choice
+        options: [bootstrap, management]
+
+permissions: {}
+
+concurrency:
+  group: infra-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  MISE_VERSION: "2026.12.2"
+
+jobs:
+  pruefen:
+    name: OpenTofu (fmt, validate, test, tflint, Plan ohne Konto)
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: opentofu tflint
+
+      - name: Formatierung
+        run: tofu fmt -check -recursive infra
+
+      - name: Module validieren und testen (mock_provider, kein Konto)
+        run: |
+          for m in infra/modules/*/; do
+            echo "── $m"
+            tofu -chdir="$m" init -backend=false -input=false -lockfile=readonly >/dev/null
+            tofu -chdir="$m" validate -no-color
+            if [ -d "$m/tests" ]; then tofu -chdir="$m" test -no-color; fi
+          done
+
+      - name: tflint (inkl. AWS-Regeln)
+        env:
+          GITHUB_TOKEN: ${{ github.token }} # nur gegen das Rate-Limit beim Laden des Plugins
+        run: |
+          tflint --init --config "$PWD/.tflint.hcl"
+          tflint --recursive --config "$PWD/.tflint.hcl" --format compact
+
+      - name: Plan ohne Konto (Dummy-Zugangsdaten, leerer State) – Ergebnis in der Job-Zusammenfassung
+        run: |
+          for r in bootstrap management log-archive; do
+            echo "── $r"
+            bash scripts/cloud-plan.sh "$r" >"plan-$r.txt"
+            grep -E '^Plan:' "plan-$r.txt"
+            {
+              echo "<details><summary><code>infra/live/$r</code>: $(grep -E '^Plan:' "plan-$r.txt")</summary>"
+              echo
+              echo '```'
+              cat "plan-$r.txt"
+              echo '```'
+              echo '</details>'
+            } >>"$GITHUB_STEP_SUMMARY"
+          done
+
+  # Vorbereitet, nie aktiv: Ohne Repo-Variable AWS_APPLY_ROLE_ARN wird der Job übersprungen. Das Environment prod
+  # verlangt eine Freigabe und lässt nur main zu; nur von dort vertraut die Apply-Rolle dem OIDC-Token.
+  apply:
+    name: Apply (vorbereitet, inaktiv)
+    if: github.event_name == 'workflow_dispatch' && vars.AWS_APPLY_ROLE_ARN != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: prod
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: opentofu
+          cache: false
+      # OIDC ohne Drittanbieter-Action: Token für die Audience sts.amazonaws.com holen, der AWS-Provider tauscht es
+      # selbst gegen kurzlebige Zugangsdaten (AWS_ROLE_ARN + AWS_WEB_IDENTITY_TOKEN_FILE)
+      - name: OIDC-Token für AWS
+        run: |
+          umask 077
+          curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" | jq -r .value >"$RUNNER_TEMP/oidc-token"
+      - name: Plan und Apply
+        env:
+          ROOT: ${{ inputs.root }}
+          AWS_ROLE_ARN: ${{ vars.AWS_APPLY_ROLE_ARN }}
+        run: |
+          export AWS_WEB_IDENTITY_TOKEN_FILE="$RUNNER_TEMP/oidc-token"
+          tofu -chdir="infra/live/$ROOT" init -input=false -lockfile=readonly
+          tofu -chdir="infra/live/$ROOT" plan -input=false -out=tfplan
+          tofu -chdir="infra/live/$ROOT" apply -input=false tfplan

@@ -1,0 +1,64 @@
+# Sicherheitsinvarianten des Bootstraps – ohne AWS-Konto (mock_provider). Was Trivy schon prüft (Public Access
+# Block, Verschlüsselung, Versionierung), steht hier nicht noch einmal.
+mock_provider "aws" {
+  mock_resource "aws_iam_openid_connect_provider" {
+    defaults = { arn = "arn:aws:iam::111111111111:oidc-provider/token.actions.githubusercontent.com" }
+  }
+}
+
+variables {
+  state_bucket = "everlast-tofu-state-test"
+  github_repo  = "3011Alex/everlast"
+}
+
+run "oidc_vertrauen_exakt" {
+  command = plan
+
+  assert {
+    condition = jsondecode(aws_iam_role.plan.assume_role_policy).Statement[0].Condition.StringEquals == {
+      "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
+      "token.actions.githubusercontent.com:sub" = "repo:3011Alex/everlast:pull_request"
+    }
+    error_message = "Plan-Rolle: nur Pull Requests dieses Repos, Audience sts.amazonaws.com"
+  }
+
+  assert {
+    condition = jsondecode(aws_iam_role.apply.assume_role_policy).Statement[0].Condition.StringEquals == {
+      "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
+      "token.actions.githubusercontent.com:sub" = "repo:3011Alex/everlast:environment:prod"
+    }
+    error_message = "Apply-Rolle: nur das Environment prod dieses Repos"
+  }
+
+  # Keine Wildcard-Bedingung (StringLike) – sie würde z. B. jeden Branch oder jedes Repo des Owners zulassen
+  assert {
+    condition = alltrue([for r in [aws_iam_role.plan, aws_iam_role.apply] :
+    !can(jsondecode(r.assume_role_policy).Statement[0].Condition.StringLike)])
+    error_message = "Vertrauensrichtlinien ohne StringLike"
+  }
+
+  assert {
+    condition     = aws_iam_role_policy_attachment.plan_lesen.policy_arn == "arn:aws:iam::aws:policy/ReadOnlyAccess"
+    error_message = "Plan-Rolle darf nur lesen"
+  }
+
+  assert {
+    condition     = aws_kms_key.state.enable_key_rotation
+    error_message = "State-Schlüssel rotiert jährlich"
+  }
+
+  assert {
+    condition     = jsondecode(aws_s3_bucket_policy.state.policy).Statement[0].Condition.Bool["aws:SecureTransport"] == "false"
+    error_message = "State-Bucket verweigert Zugriffe ohne TLS"
+  }
+}
+
+run "repo_ohne_wildcard" {
+  command = plan
+
+  variables {
+    github_repo = "3011Alex/*"
+  }
+
+  expect_failures = [var.github_repo]
+}
