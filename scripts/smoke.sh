@@ -43,6 +43,10 @@ erwarte "$(anfrage --data-urlencode "title=$titel" "$basis/notebooks")" "303 $ba
 erwarte "$(anfrage "$basis/")" "200 " "Startseite angemeldet"
 grep -q "$titel" "$tmp/body" || fehler "Smoke: angelegtes Notebook nicht auf der Startseite"
 grep -q "$email" "$tmp/body" || fehler "Smoke: angemeldeter Nutzer nicht auf der Startseite"
+# Session-Refresh: abgelaufene Session → der Proxy erneuert sie und schreibt das neue Cookie zurück
+node scripts/session-ablaufen.mjs ablaufen "$tmp/jar"
+erwarte "$(anfrage "$basis/")" "200 " "Startseite mit abgelaufener Session"
+node scripts/session-ablaufen.mjs pruefen "$tmp/jar" || fehler "Smoke: abgelaufene Session wurde nicht erneuert (Cookie unverändert)"
 erwarte "$(anfrage -X POST "$basis/auth/logout")" "303 $basis/login" "Abmelden"
 erwarte "$(anfrage "$basis/")" "307 $basis/login" "nach Abmeldung wieder auf /login"
 echo "ok – Smoke-Test gegen $basis bestanden"

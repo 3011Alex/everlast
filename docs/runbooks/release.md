@@ -16,7 +16,7 @@ make release            # = scripts/release.sh, released immer HEAD
 | Migrationen | `supabase migration up` | Abbruch, App unverändert |
 | Neue Farbe | Inaktive Farbe bekommt das Image; `preview.notebook.localhost` zeigt darauf. Vorher prüft das Skript am Plan, dass die aktive Farbe, Caddy und das Netz unverändert bleiben | Exit 6, nichts angewendet, Stand zurückgeschrieben |
 | Gate 1: Health | `tofu apply` wartet auf „healthy“ (Supabase erreichbar, Schlüssel gültig) | Exit 3, vorheriger Stand wiederhergestellt¹ |
-| Gate 2: Smoke | `scripts/smoke.sh` gegen die Preview: Login, Notebook anlegen, wiederfinden, Logout | Exit 4, vorheriger Stand wiederhergestellt¹ |
+| Gate 2: Smoke | `scripts/smoke.sh` gegen die Preview: Login, CSRF-Abweisung, Notebook anlegen, wiederfinden, Session-Refresh nach Ablauf, Logout | Exit 4, vorheriger Stand wiederhergestellt¹ |
 | Umschalten | `notebook.localhost` → neue Farbe (Caddy-Reload, laufende Requests laufen zu Ende); danach muss `notebook.localhost` die neue Farbe melden | Exit 5, alte Farbe bleibt bzw. wird wieder aktiv¹ |
 
 ¹ Auch die Wiederherstellung läuft über die Plan-Prüfung. Lehnt sie den Plan ab, meldet das Skript eine WARNUNG:
