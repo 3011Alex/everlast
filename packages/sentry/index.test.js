@@ -12,10 +12,9 @@ describe('Sentry', () => {
   test('SDK mit unseren Optionen: keine einzige Datensammlung an', () => {
     // Verhalten statt Schlüsselliste: Das SDK löst seine Standardwerte selbst auf – kommt mit einem Update ein neues
     // Feld mit Standard „an“ hinzu, fällt es hier auf
-    const gesendet = [];
     Sentry.init({
       ...sentryOptionen({ SENTRY_DSN: 'http://k@sentry.example/1', APP_VERSION: 'abc123' }),
-      transport: () => ({ send: async (e) => { gesendet.push(e); return {}; }, flush: async () => true }),
+      transport: () => ({ send: async () => ({}), flush: async () => true }), // nichts verlässt den Test
     });
     const optionen = Sentry.getClient().getDataCollectionOptions();
     const an = blaetter(optionen).filter(([pfad, v]) =>
