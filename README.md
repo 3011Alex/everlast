@@ -36,15 +36,17 @@ make e2e                     # Release-Prozess Ende-zu-Ende nachweisen (wie in C
 
 Release, Rollback und Drift: [docs/runbooks](docs/runbooks).
 
-Cloud-Module (AWS-Organisation u. a.) werden nie angewendet, nur geprüft ([ADR 0008](docs/adr/0008-cloud-nur-plan.md)):
+Cloud-Module (AWS-Organisation, Umgebungen dev/prod mit Worker, Vercel, Supabase, Cloudflare) werden nie
+angewendet, nur geprüft ([ADR 0008](docs/adr/0008-cloud-nur-plan.md), [ADR 0010](docs/adr/0010-umgebungen-worker-edge.md)):
 
 ```bash
 bash scripts/cloud-plan.sh management   # Plan ohne Konto: Dummy-Zugangsdaten, leerer State
+bash scripts/cloud-plan.sh prod         # dito für eine Umgebung (Netz, Worker, Vercel, Supabase, DNS)
 tofu -chdir=infra/modules/aws-org test  # Sicherheitsinvarianten mit mock_provider
 ```
 
 Für die Worker-Hosts gibt es `infra/hardening/harden.sh` (SSH aus oder nur mit Schlüssel, ufw, auditd, sudo ohne
-Freibrief; Einbindung per cloud-init mit dem Worker-Modul). CI wendet es auf frischen Ubuntu-Runnern an und prüft die
+Freibrief; per cloud-init im Worker-Modul, fail-closed). CI wendet es auf frischen Ubuntu-Runnern an und prüft die
 Wirkung mit `pruefen.sh`
 ([ADR 0009](docs/adr/0009-host-hardening.md)). Lokal nur auf einer Wegwerf-VM ausführen, nie auf dem eigenen Rechner.
 
@@ -57,7 +59,7 @@ Wirkung mit `pruefen.sh`
 | 3 | Lokaler Stack mit OpenTofu, Blue/Green, Release-Gates | ✅ |
 | 4 | App: Upload und Ingestion ✅, Chat mit Zitaten ✅, Löschen und Sentry ✅, UI | in Arbeit |
 | 5 | Release-Pipeline: GHCR, Trivy-Gate, SBOM, Signatur (cosign keyless), signierte Ende-zu-Ende-Strecke | ✅ |
-| 6 | Cloud-Module (nur Plan): AWS-Organisation, OIDC, State ✅, Host-Hardening ✅, Worker und Edge | in Arbeit |
+| 6 | Cloud-Module (nur Plan): AWS-Organisation, OIDC, State, Host-Hardening, Worker und Edge | ✅ |
 | 7 | Doku, Runbooks, ADRs | offen |
 
 Entscheidungen: [docs/adr](docs/adr).

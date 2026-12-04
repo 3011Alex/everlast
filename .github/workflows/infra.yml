@@ -45,7 +45,8 @@ jobs:
 
       - name: Module validieren und testen (mock_provider, kein Konto)
         run: |
-          for m in infra/modules/*/; do
+          # Jedes Modul, auch verschachtelte (edge/cloudflare …): erkennbar an versions.tf
+          for m in $(find infra/modules -name .terraform -prune -o -name versions.tf -printf '%h\n' | sort); do
             echo "── $m"
             tofu -chdir="$m" init -backend=false -input=false -lockfile=readonly >/dev/null
             tofu -chdir="$m" validate -no-color
@@ -61,7 +62,7 @@ jobs:
 
       - name: Plan ohne Konto (Dummy-Zugangsdaten, leerer State) – Ergebnis in der Job-Zusammenfassung
         run: |
-          for r in bootstrap management log-archive; do
+          for r in bootstrap management log-archive dev prod; do
             echo "── $r"
             bash scripts/cloud-plan.sh "$r" >"plan-$r.txt"
             grep -E '^Plan:' "plan-$r.txt"
@@ -75,7 +76,7 @@ jobs:
             } >>"$GITHUB_STEP_SUMMARY"
           done
 
-  # Härtung der Worker-Hosts (infra/hardening, per cloud-init im Modul aws-worker, Etappe 6c) auf frischem Ubuntu 24.04:
+  # Härtung der Worker-Hosts (infra/hardening, per cloud-init im Modul aws-worker) auf frischem Ubuntu 24.04:
   # anwenden, an wirksamen Werten prüfen, Drift beheben, zweiter Lauf ändert nichts. Je Modus ein eigener Runner.
   hardening:
     name: Hardening (${{ matrix.modus }})

@@ -10,8 +10,8 @@ Host soll gehärtet sein, und das soll sich belegen lassen, ohne dass es eine In
 
 ## Entscheidung
 
-**Ein Skript statt Golden Image.** `infra/hardening/harden.sh` läuft per cloud-init beim ersten Start (Einbindung mit
-dem Modul `aws-worker`, Etappe 6c; dort startet der Worker nur, wenn Härtung und `pruefen.sh` durchgelaufen sind). Es ist
+**Ein Skript statt Golden Image.** `infra/hardening/harden.sh` läuft per cloud-init beim ersten Start (Modul
+`aws-worker`, ADR 0010; der Worker startet nur, wenn Härtung und `pruefen.sh` durchgelaufen sind). Es ist
 idempotent: Dateien schreibt es nur bei Abweichung, Laufzeitwerte (sysctl, Audit-Regeln, Firewall) setzt es bei jedem
 Lauf. Ein zweiter Lauf behebt Drift und meldet `geändert: 0` (der Zähler erfasst Pakete, Dateien, Dienste,
 Firewall und Konten; sysctl und Audit-Regeln setzt jeder Lauf ohnehin neu). Einen wiederkehrenden Lauf auf dem Host
@@ -59,5 +59,5 @@ Eine Lynis-Punktzahl hätte wenig Aussagekraft: Sie belohnt Dateien statt Wirkun
   - Den ersten Boot mit cloud-init, bei dem apt-daily die Sperren hält: Dafür wiederholt das Skript apt, bis zu etwa 20 Minuten.
   - Dass fail2ban einen Angreifer sperrt: Lokal ist 127.0.0.1 ausgenommen, geprüft wird nur das aktive Jail.
   - Das Zusammenspiel mit dem echten SSM-Agent. Dass er die geleerte sudoers-Datei nicht wieder füllt, folgt aus der AWS-Doku; belegt ist es hier nicht.
-- **Container und Instanzrolle:** Die Zugangsdaten der Instanzrolle schützt IMDSv2 mit Hop-Limit 1 im Modul `aws-worker` (6c), nicht dieses Skript.
+- **Container und Instanzrolle:** Die Zugangsdaten der Instanzrolle schützt IMDSv2 mit Hop-Limit 1 im Modul `aws-worker`, nicht dieses Skript.
 - **Kein Notzugang:** root und `ubuntu` haben kein Passwort, SSH ist standardmäßig aus. Fällt der SSM-Agent aus, hilft auch die serielle Konsole nicht; die Instanz wird ersetzt. Bei einer Auto Scaling Group ist das gewollt.
