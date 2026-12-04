@@ -3,8 +3,8 @@
 Quellen (PDF, Text) hochladen und mit ihnen chatten – Antworten mit Quellenangaben. Die App ist bewusst klein;
 der Schwerpunkt liegt auf der Infrastruktur drumherum.
 
-> **Status: im Aufbau.** Die Ziele unten werden etappenweise umgesetzt; was bereits steht, zeigt die
-> [Roadmap](#roadmap). Nichts in dieser README behauptet einen Stand, der nicht im Repo nachprüfbar ist.
+> **Status: alle Etappen umgesetzt** ([Roadmap](#roadmap)); die Cloud-Module werden nur geplant und getestet.
+> Nichts in dieser README behauptet einen Stand, der nicht im Repo nachprüfbar ist.
 
 ## Ziele
 
@@ -58,14 +58,14 @@ Wirkung mit `pruefen.sh`
 | 1 | Repo-Grundlagen, Security-Scans (Gitleaks, Trivy, zizmor), Dependabot | ✅ |
 | 2 | Datenbank, RLS, Token-Tests, Migrations-Parität | ✅ |
 | 3 | Lokaler Stack mit OpenTofu, Blue/Green, Release-Gates | ✅ |
-| 4 | App: Upload und Ingestion ✅, Chat mit Zitaten ✅, Löschen und Sentry ✅, UI | in Arbeit |
+| 4 | App: Upload und Ingestion, Chat mit Zitaten, Löschen, Sentry, Oberfläche mit Handy-Ansicht ([DESIGN.md](DESIGN.md)) | ✅ |
 | 5 | Release-Pipeline: GHCR, Trivy-Gate, SBOM, Signatur (cosign keyless), signierte Ende-zu-Ende-Strecke | ✅ |
 | 6 | Cloud-Module (nur Plan): AWS-Organisation, OIDC, State, Host-Hardening, Worker und Edge | ✅ |
 | 7 | Doku: Architektur, Sicherheit (STRIDE), Skalierung (gemessen), Runbooks für Incident, Secrets und Migration-Backout, Demo-Ablauf | ✅ |
 
 Dokumentation: [Architektur](docs/architecture.md) · [Sicherheit](docs/security.md) ·
 [Skalierung](docs/scaling.md) · [Runbooks](docs/runbooks) · [Entscheidungen (ADRs)](docs/adr) ·
-[Demo-Ablauf](docs/demo.md)
+[Demo-Ablauf](docs/demo.md) · [Design](DESIGN.md)
 
 ## Mit Claude Code gebaut
 
