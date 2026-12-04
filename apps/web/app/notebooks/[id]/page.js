@@ -82,6 +82,13 @@ export default async function Notebook({ params, searchParams }) {
       ))}
       {/* Der Meta-Refresh oben würde einen laufenden Chat abbrechen – deshalb erst nach der Verarbeitung */}
       {laeuft ? <p>Quellen werden verarbeitet – der Chat ist gleich verfügbar.</p> : <Chat notebookId={id} />}
+      {/* Bestätigung ohne JavaScript: Der Knopf erscheint erst nach dem Aufklappen. Nicht während der Verarbeitung –
+          der Meta-Refresh klappte das Feld alle 3 s wieder zu */}
+      {!laeuft && <details>
+        <summary>Notebook löschen</summary>
+        <p>Löscht das Notebook mit allen Quellen, Dateien und dem Chat-Verlauf. Das lässt sich nicht rückgängig machen.</p>
+        <form method="post" action={`/notebooks/${id}/loeschen`}><button>Endgültig löschen</button></form>
+      </details>}
     </main>
   );
 }

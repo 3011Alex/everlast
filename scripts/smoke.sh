@@ -101,6 +101,21 @@ erwarte "$(anfrage -X POST "$basis/quellen/$quelle_id/loeschen")" "303 $basis/no
 objekte=$(curl -fsS -H @"$tmp/admin" -H 'Content-Type: application/json' -d "{\"prefix\": \"$nutzer_id/\"}" \
   "$SUPABASE_URL/storage/v1/object/list/sources" | jq length)
 [ "$objekte" = 0 ] || fehler "Smoke: Datei nach dem Löschen der Quelle noch im Storage"
+
+# Notebook löschen: mit einer frisch hochgeladenen Quelle (nicht auf den Worker warten) – keine Datei darf bleiben.
+# Ob der Worker die Quelle vorher noch verarbeitet oder sie schon gelöscht vorfindet, ist offen; beides ist korrekt.
+erwarte "$(anfrage -X POST "$basis/notebooks/$(cat /proc/sys/kernel/random/uuid)/loeschen")" "404 "   "unbekanntes Notebook löschen"
+erwarte "$(anfrage -F "datei=@$tmp/quelle.txt;type=text/plain" "$basis/notebooks/$notebook_id/quellen")" \
+  "303 $basis/notebooks/$notebook_id" "zweite Quelle hochladen"
+erwarte "$(anfrage -H 'Origin: http://fremde-seite.example' -X POST "$basis/notebooks/$notebook_id/loeschen")" \
+  "403 " "Notebook löschen von fremder Herkunft (CSRF)"
+erwarte "$(anfrage -X POST "$basis/notebooks/$notebook_id/loeschen")" "303 $basis/" "Notebook löschen"
+objekte=$(curl -fsS -H @"$tmp/admin" -H 'Content-Type: application/json' -d "{\"prefix\": \"$nutzer_id/\"}" \
+  "$SUPABASE_URL/storage/v1/object/list/sources" | jq length)
+[ "$objekte" = 0 ] || fehler "Smoke: Dateien nach dem Löschen des Notebooks noch im Storage"
+erwarte "$(anfrage "$basis/notebooks/$notebook_id")" "404 " "gelöschtes Notebook"
+erwarte "$(anfrage "$basis/")" "200 " "Startseite nach dem Löschen"
+! grep -q "$titel" "$tmp/body" || fehler "Smoke: gelöschtes Notebook noch auf der Startseite"
 erwarte "$(anfrage -X POST "$basis/auth/logout")" "303 $basis/login" "Abmelden"
 erwarte "$(anfrage "$basis/")" "307 $basis/login" "nach Abmeldung wieder auf /login"
 echo "ok – Smoke-Test gegen $basis bestanden"

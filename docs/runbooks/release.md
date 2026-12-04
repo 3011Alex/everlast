@@ -16,7 +16,7 @@ make release            # = scripts/release.sh, released immer HEAD
 | Migrationen | `supabase migration up`, danach Passwort der Worker-Rolle setzen (`worker-passwort.sh`) | Abbruch, App unverändert |
 | Neue Farbe | Inaktive Farbe bekommt das Image, der Worker das neue Worker-Image (er ist nicht blue/green, ADR 0005); `preview.notebook.localhost` zeigt darauf. Vorher prüft das Skript am Plan, dass die aktive Farbe, ihre Route, Caddy und das Netz unverändert bleiben | Exit 6, nichts angewendet, Stand zurückgeschrieben |
 | Gate 1: Health | `tofu apply` wartet auf „healthy“ (Supabase erreichbar, Schlüssel gültig) | Exit 3, vorheriger Stand wiederhergestellt¹ |
-| Gate 2: Smoke | `scripts/smoke.sh` gegen die Preview: Login, CSRF-Abweisung, Notebook anlegen, wiederfinden, Session-Refresh nach Ablauf, Quelle hochladen → vom Worker verarbeitet (`ready`) → Frage im Chat (Antwort-Stream, gespeichert; mit Fake-LLM auch das Zitat) → löschen ohne Datei-Reste, Logout. Vorher lädt `llm-bereit.sh` fehlende Modelle | Exit 4, vorheriger Stand wiederhergestellt¹ |
+| Gate 2: Smoke | `scripts/smoke.sh` gegen die Preview: Login, CSRF-Abweisung, Notebook anlegen, wiederfinden, Session-Refresh nach Ablauf, Quelle hochladen → vom Worker verarbeitet (`ready`) → Frage im Chat (Antwort-Stream, gespeichert; mit Fake-LLM auch das Zitat) → Quelle und Notebook löschen ohne Datei-Reste, Logout. Vorher lädt `llm-bereit.sh` fehlende Modelle | Exit 4, vorheriger Stand wiederhergestellt¹ |
 | Umschalten | `notebook.localhost` → neue Farbe (Routen-Datei atomar ersetzt, kein Caddy-Reload; laufende Requests laufen zu Ende); danach muss `notebook.localhost` die neue Farbe melden | Exit 5, alte Farbe bleibt bzw. wird wieder aktiv¹ |
 
 ¹ Auch die Wiederherstellung läuft über die Plan-Prüfung. Lehnt sie den Plan ab, meldet das Skript eine WARNUNG:
@@ -57,6 +57,9 @@ Bestehende Migrationen ändern ist verboten (CI-Check `migrations-append-only.sh
   Änderung vorher ab). Das Release ist nötig, weil die Chat-URL (`LLM_BASE_URL`) in der Farb-Umgebung steht und
   sonst noch auf den alten Server zeigt. Ein neues Embedding-Modell heißt zudem: alle Quellen neu einbetten
   (ADR 0005).
+- Sentry-DSN setzen oder ändern (`infra/live/local/sentry.auto.tfvars.json`, ADR 0007): `make up && make release`.
+  `make up` startet nur den Worker neu (die Vorprüfung des Releases lehnt die offene Änderung sonst ab), das
+  Release bringt die DSN in die neue Farbe – durch Gate 2, mit Rollback.
 - Ollama-Image (wie Caddy per Digest gepinnt, `ollama_image` in `infra/modules/local-stack/variables.tf`) und die
   erwarteten Modell-IDs (`llm-standard.json`) aktualisiert Dependabot nicht – bewusst von Hand.
 - Nach einem Neustart von Docker (z. B. wenn WSL die Distribution im Leerlauf beendet) fehlt die Edge Runtime der

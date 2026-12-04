@@ -164,7 +164,7 @@ resource "docker_container" "worker" {
   name    = "everlast-worker-${count.index + 1}"
   image   = var.worker_image
   restart = "unless-stopped"
-  env = [
+  env = concat([
     "PGHOST=db",
     "PGPORT=5432",
     "PGDATABASE=postgres",
@@ -173,7 +173,7 @@ resource "docker_container" "worker" {
     "LLM_BASE_URL=${var.llm_base_url}",
     "EMBED_MODEL=${var.embed_model}",
     "STORAGE_ORIGIN=http://kong:8000",
-  ]
+  ], var.sentry_dsn == null ? [] : ["SENTRY_DSN=${var.sentry_dsn}"])
   # Bei SIGTERM gibt der Worker seine Nachricht sofort frei (set_vt 0) und beendet sich
   stop_timeout = 10
 

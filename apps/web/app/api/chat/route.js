@@ -1,3 +1,4 @@
+import { fehlerMelden } from '@everlast/sentry';
 import { K, MAX_FRAGE, NUM_CTX, NUM_PREDICT, ollamaText, promptBauen, VERLAUF, zitateAuswerten } from '../../../lib/chat.js';
 import { sse } from '../../../lib/sse.js';
 import { fremdeHerkunft, supabase, UUID } from '../../../lib/supabase.js';
@@ -159,6 +160,8 @@ export async function POST(request) {
         log('chat_fertig', { dauer_ms: Date.now() - beginn, treffer: treffer.length, zitate: zitate.length });
       } catch (e) {
         log('chat_fehler', { fehler: abbruch.signal.aborted ? String(abbruch.signal.reason?.message) : e.message });
+        // Abbruch durch den Client oder das Zeitlimit ist normaler Betrieb, kein Fehlerbericht
+        if (!abbruch.signal.aborted) fehlerMelden(e, { route: '/api/chat' });
         senden(sse('fehler', { meldung: abbruch.signal.aborted ? 'Zeitlimit überschritten' : 'Antwort nicht möglich' }));
       } finally {
         clearInterval(ping);

@@ -5,6 +5,7 @@
 !pnpm-workspace.yaml
 !apps/web/
 !apps/worker/
+!packages/sentry/
 **/.env*
 **/*.pem
 **/*.key
@@ -15,3 +16,5 @@ apps/web/**/*.test.js
 apps/worker/node_modules/
 apps/worker/Dockerfile
 apps/worker/**/*.test.js
+packages/sentry/node_modules/
+packages/sentry/**/*.test.js

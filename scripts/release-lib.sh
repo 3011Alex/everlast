@@ -31,14 +31,18 @@ llm_konfig() {
   fi
 }
 
-# Umgebung der App: interne Supabase-URL (Docker-Netz der lokalen Supabase), öffentlicher Schlüssel und das
-# Chat-Modell. Weil es in der Farb-Umgebung steht, läuft ein Wechsel blue/green durch Gate 2. Das Embedding-Modell
-# setzt dagegen der Stack für beide Farben und den Worker gleich (EMBED_*).
+# Umgebung der App: interne Supabase-URL (Docker-Netz der lokalen Supabase), öffentlicher Schlüssel, das
+# Chat-Modell und (optional) die Sentry-DSN aus der gitignorierten sentry.auto.tfvars.json. Weil sie in der
+# Farb-Umgebung stehen, läuft ein Wechsel blue/green durch Gate 2. Das Embedding-Modell setzt dagegen der Stack für
+# beide Farben und den Worker gleich (EMBED_*).
 app_env() {
+  local sentry='{}'
+  [ ! -f "$LIVE/sentry.auto.tfvars.json" ] || sentry=$(cat "$LIVE/sentry.auto.tfvars.json")
   eval "$(bash scripts/supabase-env.sh)"
-  jq -n --arg key "$SUPABASE_PUBLISHABLE_KEY" --arg sha "$1" --argjson llm "$(llm_konfig)" \
+  jq -n --arg key "$SUPABASE_PUBLISHABLE_KEY" --arg sha "$1" --argjson llm "$(llm_konfig)" --argjson s "$sentry" \
     '{SUPABASE_URL: "http://supabase_kong_everlast:8000", SUPABASE_PUBLISHABLE_KEY: $key, APP_VERSION: $sha,
-      LLM_BASE_URL: $llm.llm_base_url, CHAT_MODEL: $llm.chat_model}'
+      LLM_BASE_URL: $llm.llm_base_url, CHAT_MODEL: $llm.chat_model}
+     + (if $s.sentry_dsn then {SENTRY_DSN: $s.sentry_dsn} else {} end)'
 }
 
 # Plan erstellen, prüfen, anwenden. $1 = Farbe, deren Container unverändert bleiben MUSS – oder „alle“.

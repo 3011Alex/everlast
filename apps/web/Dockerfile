@@ -9,7 +9,9 @@ WORKDIR /repo
 RUN npm install --global --ignore-scripts pnpm@12.26.0
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/web/package.json apps/web/
-RUN pnpm install --frozen-lockfile --filter @everlast/web
+COPY packages/sentry/package.json packages/sentry/
+RUN pnpm install --frozen-lockfile --filter @everlast/web...
+COPY packages/sentry packages/sentry
 COPY apps/web apps/web
 RUN pnpm --filter @everlast/web build
 

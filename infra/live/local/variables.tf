@@ -60,3 +60,11 @@ variable "chat_model" {
   type        = string
   default     = null
 }
+
+# Fehlerberichte (optional): in einer gitignorierten sentry.auto.tfvars.json setzen. Der Worker bekommt sie hier,
+# die Web-App über die Farb-Umgebung (release.sh) – ein Wechsel geht dort durch Gate 2.
+variable "sentry_dsn" {
+  type      = string
+  default   = null
+  sensitive = true
+}
