@@ -75,7 +75,7 @@ jobs:
             } >>"$GITHUB_STEP_SUMMARY"
           done
 
-  # Härtung der Worker-Hosts (infra/hardening, per cloud-init im Modul aws-worker) auf einem frischen Ubuntu 24.04:
+  # Härtung der Worker-Hosts (infra/hardening, per cloud-init im Modul aws-worker, Etappe 6c) auf frischem Ubuntu 24.04:
   # anwenden, an wirksamen Werten prüfen, Drift beheben, zweiter Lauf ändert nichts. Je Modus ein eigener Runner.
   hardening:
     name: Hardening (${{ matrix.modus }})
@@ -99,11 +99,17 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Ausgangslage wie auf EC2 (ssm-user mit sudo-Freibrief, den der SSM-Agent anlegt)
+      # ssm-user wie vom SSM-Agent, ubuntu wie von cloud-init angelegt: sudo-Freibrief, Passwort, Gruppen sudo und lxd
+      - name: Ausgangslage wie auf EC2 (ssm-user, ubuntu)
         run: |
           sudo useradd -m -s /bin/bash ssm-user
           echo 'ssm-user ALL=(ALL) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/ssm-agent-users >/dev/null
-          sudo chmod 440 /etc/sudoers.d/ssm-agent-users
+          sudo groupadd -f lxd
+          id ubuntu >/dev/null 2>&1 || sudo useradd -m -s /bin/bash ubuntu
+          sudo usermod -aG sudo,lxd ubuntu
+          echo "ubuntu:$(openssl rand -hex 16)" | sudo chpasswd
+          echo 'ubuntu ALL=(ALL) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/90-cloud-init-users >/dev/null
+          sudo chmod 440 /etc/sudoers.d/ssm-agent-users /etc/sudoers.d/90-cloud-init-users
 
       - name: Härten und prüfen
         run: |
@@ -126,13 +132,24 @@ jobs:
           grep -q "Permission denied (publickey)" <<<"$antwort" || { echo "FEHLER: $antwort" >&2; exit 1; }
           echo "ok    nur publickey angeboten"
 
-      - name: Drift wird behoben (Kernel-Werte, Audit-Regeln, Firewall verstellt)
+      - name: Drift wird erkannt und behoben (Kernel-Werte, Audit-Regeln, Firewall, sudo-Freibrief, neues Interface)
         run: |
           sudo sysctl -qw kernel.dmesg_restrict=0 net.ipv4.conf.all.send_redirects=1
           sudo auditctl -D >/dev/null
           sudo ufw --force disable >/dev/null
+          echo 'ssm-user ALL=(ALL) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/ssm-agent-users >/dev/null
+          if sudo --preserve-env=SSH_ERLAUBT infra/hardening/pruefen.sh >/dev/null; then
+            echo "FEHLER: pruefen.sh erkennt die Drift nicht" >&2; exit 1
+          fi
+          echo "ok    Drift erkannt"
           sudo --preserve-env=SSH_ERLAUBT infra/hardening/harden.sh
+          # Neues Interface (wie ein veth von Docker) erbt die Werte aus „default“
+          sudo ip link add everlast0 type dummy
+          # Wie beim Boot: ufw setzt seine sysctl-Werte neu, apport startet
+          sudo ufw reload >/dev/null
+          sudo systemctl restart apport 2>/dev/null || true
           sudo --preserve-env=SSH_ERLAUBT infra/hardening/pruefen.sh
+          sudo ip link del everlast0
 
       - name: Zweiter Lauf ändert nichts (idempotent)
         run: |

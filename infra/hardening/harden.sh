@@ -8,6 +8,7 @@
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "als root ausführen" >&2; exit 1; }
 SSH_ERLAUBT="${SSH_ERLAUBT:-0}"
+case "$SSH_ERLAUBT" in 0 | 1) ;; *) echo "SSH_ERLAUBT muss 0 oder 1 sein" >&2; exit 1 ;; esac
 export DEBIAN_FRONTEND=noninteractive
 geaendert=0
 
@@ -17,10 +18,20 @@ fehlend=()
 for p in "${pakete[@]}"; do
   grep -q "install ok installed" <<<"$(dpkg-query -W -f='${Status}' "$p" 2>/dev/null)" || fehlend+=("$p")
 done
+# Beim ersten Boot halten apt-daily bzw. unattended-upgrade oft die apt-Sperren. DPkg::Lock::Timeout wartet nur auf
+# die dpkg-Sperre, nicht auf die der Paketlisten: deshalb wiederholen statt abbrechen (bis 10 Minuten).
+apt_wiederholt() {
+  local i
+  for i in $(seq 60); do
+    apt-get -o DPkg::Lock::Timeout=10 "$@" && return 0
+    echo "apt-get $1 gescheitert (Sperre?), Versuch $i/60" >&2
+    sleep 10
+  done
+  return 1
+}
 if [ "${#fehlend[@]}" -gt 0 ]; then
-  # Beim Boot hält cloud-init bzw. apt-daily oft die dpkg-Sperre: warten statt abbrechen
-  apt-get -o DPkg::Lock::Timeout=300 update -q
-  apt-get -o DPkg::Lock::Timeout=300 install -y -q --no-install-recommends "${fehlend[@]}"
+  apt_wiederholt update -q
+  apt_wiederholt install -y -q --no-install-recommends "${fehlend[@]}"
   geaendert=$((geaendert + ${#fehlend[@]}))
 fi
 
@@ -32,7 +43,7 @@ schreiben() { # $1 Pfad, $2 Modus, [$3… Prüfbefehl], Inhalt auf stdin
   neu=$(cat)
   if [ -f "$ziel" ] && [ "$(cat "$ziel")" = "$neu" ]; then
     [ "$(stat -c %a "$ziel")" = "$modus" ] && return 1
-    chmod "$modus" "$ziel"
+    chmod "$modus" "$ziel" || exit 1
   else
     { printf '%s\n' "$neu" >"$ziel.neu" && chmod "$modus" "$ziel.neu"; } || { echo "FEHLER: $ziel" >&2; exit 1; }
     if [ $# -gt 0 ] && ! "$@" "$ziel.neu"; then
@@ -40,7 +51,7 @@ schreiben() { # $1 Pfad, $2 Modus, [$3… Prüfbefehl], Inhalt auf stdin
       echo "FEHLER: $ziel ungültig" >&2
       exit 1
     fi
-    mv "$ziel.neu" "$ziel"
+    mv "$ziel.neu" "$ziel" || exit 1
   fi
   geaendert=$((geaendert + 1))
   return 0
@@ -83,6 +94,7 @@ ClientAliveInterval 300
 ClientAliveCountMax 2
 EOF
   then
+    sshd -t # vor dem Neuladen: Eine ungültige Gesamtkonfiguration bricht hier ab, statt sshd auszusperren
     systemctl reload ssh 2>/dev/null || true
   fi
   sshd -t
@@ -91,7 +103,8 @@ fi
 # Port 22 offen. Zugriff dann nur über SSM Session Manager.
 if [ "$SSH_ERLAUBT" = 1 ]; then
   systemctl unmask ssh.service >/dev/null 2>&1 || true
-  dienst enable ssh.socket
+  # Wer die Socket-Aktivierung abgeschaltet hat, behält ssh.service; sonst belegte der Socket Port 22 doppelt
+  if systemctl is-active -q ssh.service && ! systemctl is-active -q ssh.socket; then dienst enable ssh.service; else dienst enable ssh.socket; fi
 else
   dienst mask ssh.socket ssh.service
 fi
@@ -116,10 +129,17 @@ if [ -e /etc/sudoers.d/90-cloud-init-users ]; then
   rm -f /etc/sudoers.d/90-cloud-init-users
   geaendert=$((geaendert + 1))
 fi
-schreiben /etc/sudoers.d/10-everlast 440 visudo -cqf <<'EOF' || true
-# Verwaltet von infra/hardening/harden.sh
-Defaults use_pty
-EOF
+# Gruppen, die root gleichkommen: docker (Socket), lxd (privilegierte Container), disk (Blockgeräte). cloud-init legt
+# ubuntu u. a. in lxd an.
+for u in ubuntu ssm-user; do
+  id "$u" >/dev/null 2>&1 || continue
+  for g in docker lxd disk; do
+    if grep -qw "$g" <<<"$(id -nG "$u")"; then
+      gpasswd -d "$u" "$g" >/dev/null
+      geaendert=$((geaendert + 1))
+    fi
+  done
+done
 
 # ── Firewall: eingehend alles zu ─────────────────────────────────────────────────────────────────
 # Grenze nach außen ist die Security Group; ufw ist die zweite Schicht. Mit „docker run -p“ veröffentlichte Ports
@@ -158,7 +178,8 @@ dienst enable apt-daily.timer apt-daily-upgrade.timer
 # ── Kernel-Parameter ─────────────────────────────────────────────────────────────────────────────
 # Werte je Interface: Für Redirects verknüpft der Kernel „all“ und das Interface per ODER, deshalb gelten sie per
 # Glob für alle vorhandenen und per „default“ für neue (etwa die veth-Paare von Docker). rp_filter bleibt bei Ubuntus
-# „loose“ (2): strikt bräche asymmetrisches Routing. ip_forward bleibt an, Docker braucht es.
+# „loose“ (2): strikt bräche asymmetrisches Routing. ip_forward bleibt an, Docker braucht es. Keine Werte, die ufw
+# beim Start aus /etc/ufw/sysctl.conf anders setzt (etwa log_martians = 0) – sonst entschiede die Boot-Reihenfolge.
 schreiben /etc/sysctl.d/90-everlast.conf 644 <<'EOF' || true
 # Verwaltet von infra/hardening/harden.sh
 net.ipv4.conf.*.accept_redirects = 0
@@ -167,7 +188,6 @@ net.ipv4.conf.*.secure_redirects = 0
 net.ipv4.conf.*.send_redirects = 0
 net.ipv4.conf.*.accept_source_route = 0
 net.ipv6.conf.*.accept_source_route = 0
-net.ipv4.conf.*.log_martians = 1
 net.ipv4.tcp_syncookies = 1
 net.ipv4.icmp_echo_ignore_broadcasts = 1
 kernel.kptr_restrict = 2
@@ -178,6 +198,8 @@ fs.protected_hardlinks = 1
 fs.protected_symlinks = 1
 fs.suid_dumpable = 0
 EOF
+# apport setzt beim Start fs.suid_dumpable = 2 (Core-Dumps auch von setuid-Programmen): abschalten
+if [ -n "$(systemctl list-unit-files --no-legend apport.service)" ]; then dienst mask apport.service; fi
 # Bei jedem Lauf anwenden (behebt Drift); nur die eigene Datei, damit fremde Einträge keinen Abbruch auslösen
 /usr/lib/systemd/systemd-sysctl /etc/sysctl.d/90-everlast.conf
 

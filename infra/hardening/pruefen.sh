@@ -6,6 +6,7 @@
 set -uo pipefail
 [ "$(id -u)" = 0 ] || { echo "als root ausführen" >&2; exit 1; }
 SSH_ERLAUBT="${SSH_ERLAUBT:-0}"
+case "$SSH_ERLAUBT" in 0 | 1) ;; *) echo "SSH_ERLAUBT muss 0 oder 1 sein" >&2; exit 1 ;; esac
 fehler=0
 pruefe() { # $1 Beschreibung, Rest: Befehl
   local text="$1"
@@ -63,10 +64,10 @@ for u in ubuntu ssm-user; do
   id "$u" >/dev/null 2>&1 || continue
   pruefe "sudo: $u nichts ohne Passwort" bash -c '! sudo -l -U "$1" | grep -q "NOPASSWD"' _ "$u"
   pruefe "$u: Passwort gesperrt (sudo per Gruppe damit wirkungslos)" bash -c '[ "$(passwd -S "$1" | cut -d" " -f2)" = L ]' _ "$u"
-  pruefe "$u nicht in Gruppe docker (wäre root)" bash -c '! id -nG "$1" | grep -qw docker' _ "$u"
+  pruefe "$u in keiner Gruppe, die root gleichkommt (docker, lxd, disk)" bash -c \
+    '! id -nG "$1" | grep -qwE "docker|lxd|disk"' _ "$u"
 done
 pruefe "sudo: Datei des SSM-Agents ohne Regel vorhanden (sonst legt er sie neu an)" bash -c   '[ -f /etc/sudoers.d/ssm-agent-users ] && ! grep -qv "^#" /etc/sudoers.d/ssm-agent-users'
-pruefe "sudo: use_pty" bash -c 'sudo -l -U root | grep -q use_pty'
 
 # ── Kernel ───────────────────────────────────────────────────────────────────────────────────────
 # Redirects je Interface: Der Kernel verknüpft „all“ und Interface per ODER, ein einzelner Wert wäre zu wenig
@@ -76,8 +77,9 @@ done
 for k in accept_redirects accept_source_route; do
   pruefe "sysctl: net.ipv6.conf.*.$k = 0" bash -c '! grep -qv "^0$" /proc/sys/net/ipv6/conf/*/"$1"' _ "$k"
 done
-for wert in "net.ipv4.tcp_syncookies = 1" "kernel.kptr_restrict = 2" "kernel.dmesg_restrict = 1" \
-  "kernel.yama.ptrace_scope = 1" "kernel.unprivileged_bpf_disabled = 1" "fs.suid_dumpable = 0"; do
+for wert in "net.ipv4.tcp_syncookies = 1" "net.ipv4.icmp_echo_ignore_broadcasts = 1" "kernel.kptr_restrict = 2" \
+  "kernel.dmesg_restrict = 1" "kernel.yama.ptrace_scope = 1" "kernel.unprivileged_bpf_disabled = 1" \
+  "fs.protected_hardlinks = 1" "fs.protected_symlinks = 1" "fs.suid_dumpable = 0"; do
   pruefe "sysctl: $wert" bash -c '[ "$(sysctl -n "$1")" = "$2" ]' _ "${wert%% =*}" "${wert##*= }"
 done
 
@@ -87,6 +89,11 @@ audit_regeln=$(auditctl -l)
 # Datei-Watches zeigt auditctl als „-k name“, Syscall- und Verzeichnisregeln als „key=name“
 for k in identitaet rechte ssh zeit module; do
   pruefe "audit: Regeln $k geladen" grep -qE -- "(-k |key=)$k( |$)" <<<"$audit_regeln"
+done
+for k in zeit module; do # Syscall-Regeln für beide Architekturen, sonst umgingen 32-Bit-Aufrufe sie
+  for a in b64 b32; do
+    pruefe "audit: $k für $a" grep -qE -- "arch=$a .*key=$k( |$)" <<<"$audit_regeln"
+  done
 done
 
 # ── Updates ──────────────────────────────────────────────────────────────────────────────────────

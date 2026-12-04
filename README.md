@@ -43,8 +43,9 @@ bash scripts/cloud-plan.sh management   # Plan ohne Konto: Dummy-Zugangsdaten, l
 tofu -chdir=infra/modules/aws-org test  # Sicherheitsinvarianten mit mock_provider
 ```
 
-Die Worker-Hosts härtet `infra/hardening/harden.sh` (SSH aus oder nur mit Schlüssel, ufw, auditd, sudo ohne
-Freibrief). CI wendet es auf frischen Ubuntu-Runnern an und prüft die Wirkung mit `pruefen.sh`
+Für die Worker-Hosts gibt es `infra/hardening/harden.sh` (SSH aus oder nur mit Schlüssel, ufw, auditd, sudo ohne
+Freibrief; Einbindung per cloud-init mit dem Worker-Modul). CI wendet es auf frischen Ubuntu-Runnern an und prüft die
+Wirkung mit `pruefen.sh`
 ([ADR 0009](docs/adr/0009-host-hardening.md)). Lokal nur auf einer Wegwerf-VM ausführen, nie auf dem eigenen Rechner.
 
 ## Roadmap
