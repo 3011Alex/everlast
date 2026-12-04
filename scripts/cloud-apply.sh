@@ -57,8 +57,9 @@ case "$modus" in
     ;;
   apply)
     [ "$digest" = "${DIGEST:?}" ] || { echo "FEHLER: Plan weicht vom freigegebenen ab ($digest ≠ $DIGEST) – nichts angewendet" >&2; exit 1; }
-    tofu -chdir="$dir" apply -input=false -no-color tfplan | grep -E '^(Apply complete|Error)' || {
-      echo "FEHLER: Apply gescheitert – Details nur im Plan-Kontext, nicht im öffentlichen Log" >&2; exit 1; }
+    # stdout (je Ressource IDs/ARNs) verworfen bis auf die Abschlusszeile; Diagnosen kommen über stderr
+    tofu -chdir="$dir" apply -input=false -no-color tfplan | grep -E '^Apply complete' || {
+      echo "FEHLER: Apply gescheitert – Details siehe oben (stderr)" >&2; exit 1; }
     ;;
   *) echo "FEHLER: plan oder apply" >&2; exit 1 ;;
 esac
