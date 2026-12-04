@@ -28,7 +28,7 @@ write_files:
       mkdir -p /run/everlast
       /snap/bin/aws ssm get-parameters-by-path --region ${region} --path "${ssm_pfad}" --with-decryption \
         --query 'Parameters[].[Name,Value]' --output text \
-        | while IFS=$'\t' read -r name wert; do printf '%s=%s\n' "$${name##*/}" "$wert"; done \
+        | while IFS=$'\t' read -r name wert; do [ -n "$name" ] || continue; printf '%s=%s\n' "$${name##*/}" "$wert"; done \
         > /run/everlast/worker.env.neu
       mv /run/everlast/worker.env.neu /run/everlast/worker.env
       # Root-CA von Supabase (eigene CA, nicht im Systemspeicher), base64 in einer Zeile – ohne sie startet der

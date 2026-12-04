@@ -81,6 +81,10 @@ output "supabase_project_ref" {
   value = module.umgebung.supabase_project_ref
 }
 
+output "worker_parameter" {
+  value = module.umgebung.worker_parameter
+}
+
 output "worker_ssm_pfad" {
   value = module.umgebung.worker_ssm_pfad
 }

@@ -38,7 +38,7 @@ unterscheiden sich nur in Werten. Jede Umgebung hat ein eigenes Workload-Konto u
 - Das Image wird per Digest gestartet, signiert und geprüft in `release.yml`. Ein neues Image bedeutet ein neues Launch-Template und damit einen rollierenden Instance Refresh.
 - **Fail-closed:** Der Worker startet erst, wenn `harden.sh` und `pruefen.sh` durchgelaufen sind. Sonst fährt die Instanz herunter, wird beendet und ersetzt.
 - **Gesundheit:** Ist der Container dreimal in Folge nicht „healthy“ (Docker-Healthcheck, Herzschlag), meldet sich die Instanz bei der Gruppe als ungesund und wird ersetzt.
-- **Instance Refresh:** Er startet erst neue Instanzen, dann beendet er die alten (100–200 %). Werden neue ungesund, etwa durch ein kaputtes Image oder fehlende Parameter, scheitert der Refresh und rollt automatisch zurück.
+- **Instance Refresh:** Er startet erst neue Instanzen, dann beendet er die alten (100–200 %, dafür ist `max_size` doppelt so groß wie die feste Anzahl). Werden neue ungesund, etwa durch ein kaputtes Image oder fehlende Parameter, scheitert der Refresh und rollt automatisch zurück.
 
 **Geheimnisse des Workers außerhalb des States.**
 - Die SSM-Parameter legt das Runbook an, nicht OpenTofu. Verwaltete SecureStrings liest der Provider beim Refresh entschlüsselt in den State, auch mit `ignore_changes`.

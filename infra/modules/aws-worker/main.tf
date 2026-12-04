@@ -187,7 +187,7 @@ resource "aws_launch_template" "worker" {
 resource "aws_autoscaling_group" "worker" {
   name                = "${var.name}-${var.umgebung}-worker"
   min_size            = var.anzahl
-  max_size            = var.anzahl
+  max_size            = 2 * var.anzahl # Platz für den Instance Refresh (neue vor alten); ohne Skalierungsregeln bleibt es bei desired
   desired_capacity    = var.anzahl
   vpc_zone_identifier = var.subnet_ids
   health_check_type   = "EC2"
