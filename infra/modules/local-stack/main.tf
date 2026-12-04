@@ -9,15 +9,27 @@ resource "docker_network" "stack" {
   name = "everlast"
 }
 
+# Eigenes Netz für das Sprachmodell: Die Ollama-API hat keine Anmeldung (Modelle laden, löschen) – erreichbar nur
+# für Web-App und Worker, nicht für die übrigen Container im Supabase-Netz
+resource "docker_network" "llm" {
+  name = "everlast-llm"
+}
+
 # ── Web-App je Farbe ──────────────────────────────────────────────────────────────────────────────
 # Image als Tag (kein docker_image-Resource): Images baut bzw. holt release.sh; beide Farben dürfen dasselbe
 # Image nutzen, ohne dass ein destroy es der anderen wegnimmt. Healthcheck und Nutzer kommen aus dem Image.
 resource "docker_container" "web" {
   for_each = var.colors
 
-  name    = "everlast-web-${each.key}"
-  image   = each.value.image
-  env     = [for k, v in merge(each.value.env, { APP_COLOR = each.key }) : "${k}=${v}"]
+  name  = "everlast-web-${each.key}"
+  image = each.value.image
+  # Embedding wie beim Worker für beide Farben gleich (Fragen und Abschnitte müssen dasselbe Modell nutzen);
+  # das Chat-Modell kommt dagegen aus der Farb-Umgebung (blue/green, siehe ADR 0006)
+  env = [for k, v in merge(each.value.env, {
+    APP_COLOR      = each.key
+    EMBED_BASE_URL = var.llm_base_url
+    EMBED_MODEL    = var.embed_model
+  }) : "${k}=${v}"]
   restart = "unless-stopped"
 
   # apply wartet, bis der Healthcheck grün ist – sonst Fehler (Gate 1 im Release)
@@ -30,6 +42,9 @@ resource "docker_container" "web" {
   }
   networks_advanced {
     name = data.docker_network.supabase.id
+  }
+  networks_advanced {
+    name = docker_network.llm.id
   }
 
   # Härtung: nur lesbares Dateisystem, keine Capabilities, keine Rechteausweitung, Grenzen, rotierende Logs
@@ -168,6 +183,9 @@ resource "docker_container" "worker" {
   networks_advanced {
     name = data.docker_network.supabase.id
   }
+  networks_advanced {
+    name = docker_network.llm.id
+  }
 
   read_only     = true
   security_opts = ["no-new-privileges:true"]
@@ -179,6 +197,60 @@ resource "docker_container" "worker" {
   }
   memory      = 768 # Worker + Parser-Kindprozess (max. 384 MB Heap)
   memory_swap = 768
+  log_driver  = "json-file"
+  log_opts = {
+    max-size = "10m"
+    max-file = "3"
+  }
+}
+
+# ── Sprachmodell (Ollama) ─────────────────────────────────────────────────────────────────────────
+# Läuft immer mit, auch wenn die App ein anderes LLM nutzt (CI: Fake) – so belegt jeder e2e-Lauf, dass der
+# gehärtete Container startet und gesund wird. Modelle lädt scripts/llm-bereit.sh nur bei Bedarf.
+# Läuft als root (das Image ist so gebaut, das Modell-Volume gehört root), aber ohne jede Capability, mit
+# schreibgeschütztem Dateisystem und ohne Port nach außen.
+resource "docker_container" "ollama" {
+  name    = "everlast-ollama"
+  image   = var.ollama_image
+  restart = "unless-stopped"
+  env = [
+    "OLLAMA_NUM_PARALLEL=1",      # CPU: Anfragen nacheinander, dafür jede schnell
+    "OLLAMA_MAX_LOADED_MODELS=2", # Embedding + Chat gleichzeitig im Speicher
+    "OLLAMA_KEEP_ALIVE=30m",
+  ]
+
+  healthcheck {
+    test         = ["CMD", "ollama", "list"]
+    interval     = "10s"
+    timeout      = "5s"
+    retries      = 5
+    start_period = "10s"
+  }
+  wait         = true
+  wait_timeout = 120
+
+  networks_advanced {
+    name    = docker_network.llm.id
+    aliases = ["everlast-ollama"]
+  }
+  # Benanntes Volume, bewusst NICHT von OpenTofu verwaltet: übersteht destroy (make down, e2e) – die Modelle
+  # (einige GB) müssen nicht jedes Mal neu geladen werden
+  volumes {
+    volume_name    = "everlast-ollama"
+    container_path = "/root/.ollama"
+  }
+
+  read_only     = true
+  security_opts = ["no-new-privileges:true"]
+  capabilities {
+    drop = ["ALL"]
+  }
+  tmpfs = {
+    "/tmp" = "rw,noexec,nosuid,size=64m"
+  }
+  memory      = var.ollama_memory_mb
+  memory_swap = var.ollama_memory_mb
+  cpu_shares  = 256 # niedrige Priorität: Healthchecks und Datenbank bleiben auch während einer Antwort flüssig
   log_driver  = "json-file"
   log_opts = {
     max-size = "10m"

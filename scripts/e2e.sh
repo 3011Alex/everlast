@@ -77,7 +77,18 @@ last_pruefen() {
 schritt "Ausgangslage: Stack leer, Fake-LLM statt Ollama"
 bash scripts/tofu.sh destroy -input=false -auto-approve >/dev/null
 rm -f "$STAND"
-# Deterministisches Test-Double statt echtem Modell (Gate 2 verarbeitet eine Quelle)
+# Deterministisches Test-Double statt echtem Modell (Gate 2 verarbeitet eine Quelle und prüft das Zitat). Eine
+# vorherige LLM-Konfiguration kommt am Ende zurück; der Stack läuft dann aber noch mit dem Fake (Hinweis unten).
+llm_conf="$LIVE/llm.auto.tfvars.json"
+llm_vorher="$LIVE/.runtime/llm-vorher.json" # gitignoriert, überlebt auch einen harten Abbruch (dann ohne Trap)
+mkdir -p "$LIVE/.runtime"
+if [ -f "$llm_vorher" ]; then mv "$llm_vorher" "$llm_conf"; fi # Sicherung eines abgebrochenen Laufs zuerst zurück
+if [ -f "$llm_conf" ]; then mv "$llm_conf" "$llm_vorher"; fi
+llm_zurueck() {
+  if [ -f "$llm_vorher" ]; then mv "$llm_vorher" "$llm_conf"; else rm -f "$llm_conf"; fi
+  echo "Hinweis: Der Stack läuft mit dem Fake-LLM. Eigenes Modell wieder aktivieren: make up && make release" >&2
+}
+trap 'touch "$LAST_DIR/stop"; wait "${LAST_PIDS[@]}" 2>/dev/null; llm_zurueck; rm -rf "$LAST_DIR"' EXIT
 bash scripts/fake-llm.sh >/dev/null
 
 schritt "1. Erstes Release"

@@ -42,14 +42,21 @@ variable "worker_db_password" {
   sensitive   = true
 }
 
-# LLM: Standard ist der lokale Ollama-Container (Etappe 4c). Abweichend (Fake in CI, eigener Server) in einer
-# gitignorierten llm.auto.tfvars(.json) setzen – Adressen aus dem Heimnetz gehören nie ins Repo.
+# LLM: Standardwerte stehen in llm-standard.json (liest auch scripts/release-lib.sh für die Web-App). Abweichend
+# (Fake in CI, eigener Server) in einer gitignorierten llm.auto.tfvars.json setzen – Adressen aus dem Heimnetz
+# gehören nie ins Repo.
 variable "llm_base_url" {
   type    = string
-  default = "http://everlast-ollama:11434"
+  default = null
 }
 
 variable "embed_model" {
   type    = string
-  default = "bge-m3"
+  default = null
+}
+
+variable "chat_model" {
+  description = "Nur für die Web-App (über release.sh in der Farb-Umgebung); hier deklariert, damit die tfvars gültig bleiben."
+  type        = string
+  default     = null
 }

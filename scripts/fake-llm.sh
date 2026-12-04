@@ -16,5 +16,5 @@ docker run -d --name everlast-fake-llm --network supabase_network_everlast --res
   -v "$PWD/tests/fake-ollama:/app:ro" \
   node:26-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 \
   node /app/server.js >/dev/null
-echo '{"llm_base_url": "http://everlast-fake-llm:11434", "embed_model": "fake"}' >"$llm_conf"
+echo '{"llm_base_url": "http://everlast-fake-llm:11434", "embed_model": "fake", "chat_model": "fake"}' >"$llm_conf"
 echo "ok – Fake-LLM läuft (everlast-fake-llm), $llm_conf zeigt darauf"

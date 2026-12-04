@@ -72,12 +72,24 @@ variable "worker_db_password" {
 }
 
 variable "llm_base_url" {
-  description = "Ollama-kompatible API für Embeddings (und später Chat): lokaler Container, Fake (CI) oder extern."
+  description = "Ollama-kompatible API für den Worker (Embeddings): lokaler Container, Fake (CI) oder extern."
   type        = string
 }
 
 variable "embed_model" {
   description = "Embedding-Modell; muss 1024 Dimensionen liefern. Wechsel = alle Quellen neu verarbeiten."
   type        = string
-  default     = "bge-m3"
+}
+
+# ── Sprachmodell (Ollama) ─────────────────────────────────────────────────────────────────────────
+variable "ollama_image" {
+  description = "Ollama-Image, per Digest gepinnt (manuell aktualisiert wie Caddy, siehe Runbook release.md)."
+  type        = string
+  default     = "ollama/ollama:0.40.21@sha256:8079c3b9ed3c128e1eb2f5f59157f5ad895b7050eb8a9fcd4c06f496b282c3fd"
+}
+
+variable "ollama_memory_mb" {
+  description = "Speichergrenze für Ollama: Embedding- und Chat-Modell geladen (bge-m3 + qwen3.5:2b ≈ 5 GB) plus Reserve."
+  type        = number
+  default     = 6144
 }

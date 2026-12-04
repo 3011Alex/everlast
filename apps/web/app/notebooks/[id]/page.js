@@ -1,5 +1,6 @@
 import { notFound, redirect } from 'next/navigation';
 import { supabase, UUID } from '../../../lib/supabase.js';
+import Chat from './chat.js';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,6 +32,14 @@ export default async function Notebook({ params, searchParams }) {
   const quellen = data ?? [];
   // Nur echte Vorgänge: pending ohne Prüfsumme wurde nie eingereiht (abgebrochener Upload) – dafür nicht endlos neu laden
   const laeuft = quellen.some((q) => q.status === 'processing' || (q.status === 'pending' && q.content_sha256));
+  // Die neuesten 100 Nachrichten, in zeitlicher Reihenfolge angezeigt
+  const { data: neueste } = await sb
+    .from('messages')
+    .select('id, role, content, citations')
+    .eq('notebook_id', id)
+    .order('created_at', { ascending: false })
+    .limit(100);
+  const nachrichten = (neueste ?? []).reverse();
 
   return (
     <main>
@@ -57,6 +66,22 @@ export default async function Notebook({ params, searchParams }) {
           </li>
         ))}
       </ul>
+      <h2>Chat</h2>
+      {/* Antworten als reiner Text: React escapt, kein Markdown – eine Quelle kann nichts einbetten */}
+      {nachrichten.map((n) => (
+        <div key={n.id} data-rolle={n.role}>
+          <p style={{ whiteSpace: 'pre-wrap' }}><strong>{n.role === 'user' ? 'Du' : 'Antwort'}:</strong> {n.content}</p>
+          {n.citations.length > 0 && (
+            <ul data-zitate>
+              {n.citations.map((z) => (
+                <li key={z.n}>[{z.n}] {z.titel}{z.page ? `, S. ${z.page}` : ''}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ))}
+      {/* Der Meta-Refresh oben würde einen laufenden Chat abbrechen – deshalb erst nach der Verarbeitung */}
+      {laeuft ? <p>Quellen werden verarbeitet – der Chat ist gleich verfügbar.</p> : <Chat notebookId={id} />}
     </main>
   );
 }

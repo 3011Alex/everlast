@@ -37,6 +37,10 @@ provider "docker" {
   host = "unix:///var/run/docker.sock"
 }
 
+locals {
+  llm_standard = jsondecode(file("${path.module}/llm-standard.json"))
+}
+
 module "stack" {
   source = "../../modules/local-stack"
 
@@ -48,6 +52,6 @@ module "stack" {
   worker_image       = var.worker_image
   worker_count       = var.worker_count
   worker_db_password = var.worker_db_password
-  llm_base_url       = var.llm_base_url
-  embed_model        = var.embed_model
+  llm_base_url       = coalesce(var.llm_base_url, local.llm_standard.llm_base_url)
+  embed_model        = coalesce(var.embed_model, local.llm_standard.embed_model)
 }

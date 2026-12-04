@@ -39,6 +39,9 @@ jobs:
       - name: Migrationen linten (squawk)
         run: make lint-migrations
 
+      - name: Unit-Tests Web (Chat-Logik)
+        run: pnpm --filter @everlast/web test
+
       - name: Lokale Supabase starten (wendet alle Migrationen an; Edge Runtime für register-source)
         run: pnpm exec supabase start -x realtime,imgproxy,logflare,vector,supavisor,studio,mailpit
 
@@ -82,7 +85,7 @@ jobs:
         if: failure()
         run: |
           docker ps -a
-          for c in everlast-web-blue everlast-web-green everlast-caddy everlast-worker-1 everlast-fake-llm \
+          for c in everlast-web-blue everlast-web-green everlast-caddy everlast-worker-1 everlast-fake-llm everlast-ollama \
             supabase_edge_runtime_everlast; do
             echo "── $c"; docker logs --tail 50 "$c" 2>&1 || true
           done

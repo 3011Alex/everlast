@@ -20,11 +20,25 @@ stand_schreiben() {
   jq . <<<"$1" >"$LIVE/.runtime/stand.tmp" && mv "$LIVE/.runtime/stand.tmp" "$STAND"
 }
 
-# Umgebung der App: interne Supabase-URL (Docker-Netz der lokalen Supabase) und öffentlicher Schlüssel
+# Sprachmodell: Standard aus llm-standard.json (dieselbe Datei liest OpenTofu), überschrieben durch die
+# gitignorierte llm.auto.tfvars.json (Fake in CI, eigener Server)
+OLLAMA_URL=http://everlast-ollama:11434
+llm_konfig() {
+  if [ -f "$LIVE/llm.auto.tfvars.json" ]; then
+    jq -s '.[0] * .[1]' "$LIVE/llm-standard.json" "$LIVE/llm.auto.tfvars.json"
+  else
+    cat "$LIVE/llm-standard.json"
+  fi
+}
+
+# Umgebung der App: interne Supabase-URL (Docker-Netz der lokalen Supabase), öffentlicher Schlüssel und das
+# Chat-Modell. Weil es in der Farb-Umgebung steht, läuft ein Wechsel blue/green durch Gate 2. Das Embedding-Modell
+# setzt dagegen der Stack für beide Farben und den Worker gleich (EMBED_*).
 app_env() {
   eval "$(bash scripts/supabase-env.sh)"
-  jq -n --arg key "$SUPABASE_PUBLISHABLE_KEY" --arg sha "$1" \
-    '{SUPABASE_URL: "http://supabase_kong_everlast:8000", SUPABASE_PUBLISHABLE_KEY: $key, APP_VERSION: $sha}'
+  jq -n --arg key "$SUPABASE_PUBLISHABLE_KEY" --arg sha "$1" --argjson llm "$(llm_konfig)" \
+    '{SUPABASE_URL: "http://supabase_kong_everlast:8000", SUPABASE_PUBLISHABLE_KEY: $key, APP_VERSION: $sha,
+      LLM_BASE_URL: $llm.llm_base_url, CHAT_MODEL: $llm.chat_model}'
 }
 
 # Plan erstellen, prüfen, anwenden. $1 = Farbe, deren Container unverändert bleiben MUSS – oder „alle“.
