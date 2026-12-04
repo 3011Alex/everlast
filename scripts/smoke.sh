@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Smoke-Test über Caddy gegen eine laufende Farbe: Anmelden → Notebook anlegen → wiederfinden → Session-Refresh →
-# Quelle hochladen → vom Worker verarbeitet → löschen (keine Datei-Reste) → Abmelden.
+# Quelle hochladen → vom Worker verarbeitet → Frage im Chat → löschen (keine Datei-Reste) → Abmelden.
 # Prüft damit Routing, Session-Cookies hinter dem Proxy, Supabase-Anbindung, RLS mit echtem Nutzer-Token und den
-# Ingest Ende zu Ende (Edge Function, Queue, Worker, Embedding-Modell).
+# Ingest und Chat Ende zu Ende (Edge Function, Queue, Worker, Embedding- und Chat-Modell).
 #   scripts/smoke.sh http://preview.notebook.localhost
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -71,6 +71,32 @@ done
 grep -q 'data-status="ready"' "$tmp/body" \
   || fehler "Smoke: Quelle nicht verarbeitet ($(grep -o 'data-status="[a-z]*"[^<]*' "$tmp/body" || echo 'keine Quelle'))"
 quelle_id=$(grep -o 'action="/quellen/[0-9a-f-]*/loeschen"' "$tmp/body" | grep -o '[0-9a-f-]\{36\}')
+
+# Chat (RAG): Frage → Antwort als Ereignis-Stream → im Verlauf gespeichert. Gegen das Fake-LLM deterministisch
+# (es zitiert immer Quelle [1]); ein echtes Modell zitiert nicht verlässlich – dort nur den Ablauf prüfen.
+chat() {
+  curl_lokal -sS -N --max-time 240 -b "$tmp/jar" -c "$tmp/jar" -o "$tmp/chat" -w '%{http_code}' \
+    -H 'Content-Type: application/json' "$@" "$basis/api/chat"
+}
+frage=$(jq -n --arg n "$notebook_id" '{notebook_id: $n, frage: "Seit wann steht der Leuchtturm von Westerhever?"}')
+erwarte "$(curl_lokal -sS -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "$frage" "$basis/api/chat")" \
+  401 "Chat ohne Anmeldung"
+erwarte "$(chat -H 'Origin: http://fremde-seite.example' -d "$frage")" 403 "Chat von fremder Herkunft (CSRF)"
+erwarte "$(chat -d "$(jq -n --arg n "$(cat /proc/sys/kernel/random/uuid)" '{notebook_id: $n, frage: "x"}')")" 404 \
+  "Chat mit unbekanntem Notebook"
+# Session läuft in 200 s ab: Der Proxy erneuert erst 90 s vorher, die Chat-Route schon 5 min vorher – sie muss das
+# Cookie VOR dem Stream erneuern (danach ließe es sich nicht mehr setzen)
+node scripts/session-ablaufen.mjs bald "$tmp/jar"
+erwarte "$(chat -d "$frage")" 200 "Chat"
+node scripts/session-ablaufen.mjs pruefen "$tmp/jar" 300 || fehler "Smoke: Chat hat die bald ablaufende Session nicht erneuert"
+grep -q '^event: delta' "$tmp/chat" && grep -q '^event: fertig' "$tmp/chat" \
+  || fehler "Smoke: Chat-Antwort unvollständig ($(grep -o '^event: [a-z]*' "$tmp/chat" | sort | uniq -c | tr -s ' \n' ' '))"
+if grep -q everlast-fake-llm "$LIVE/llm.auto.tfvars.json" 2>/dev/null; then
+  grep -A1 '^event: quellen' "$tmp/chat" | grep -q "\"source_id\":\"$quelle_id\"" || fehler "Smoke: Antwort zitiert die Quelle nicht"
+fi
+erwarte "$(anfrage "$basis/notebooks/$notebook_id")" "200 " "Notebook mit Verlauf"
+grep -q 'data-rolle="assistant"' "$tmp/body" || fehler "Smoke: Antwort nicht im Verlauf gespeichert"
+
 erwarte "$(anfrage -X POST "$basis/quellen/$quelle_id/loeschen")" "303 $basis/notebooks/$notebook_id" "Quelle löschen"
 objekte=$(curl -fsS -H @"$tmp/admin" -H 'Content-Type: application/json' -d "{\"prefix\": \"$nutzer_id/\"}" \
   "$SUPABASE_URL/storage/v1/object/list/sources" | jq length)

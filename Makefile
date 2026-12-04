@@ -39,7 +39,7 @@ lint-migrations: ## Migrationen auf gefährliche Muster prüfen (Sperren, Datenv
 	pnpm exec squawk supabase/migrations/*.sql
 
 up: ## Lokalen Stack starten (letzter Release-Stand; beim ersten Mal: Release von HEAD) → http://notebook.localhost:8080
-	@if jq -e .active_color infra/live/local/release.auto.tfvars.json >/dev/null 2>&1; then bash scripts/worker-passwort.sh && bash scripts/tofu.sh apply -input=false -auto-approve; 	else bash scripts/release.sh; fi
+	@if jq -e .active_color infra/live/local/release.auto.tfvars.json >/dev/null 2>&1; then bash scripts/worker-passwort.sh && bash scripts/tofu.sh apply -input=false -auto-approve && bash scripts/llm-bereit.sh; 	else bash scripts/release.sh; fi
 
 fake-llm: ## Test-Double statt Ollama starten und den Stack darauf umstellen (danach make up)
 	bash scripts/fake-llm.sh

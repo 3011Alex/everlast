@@ -1,6 +1,7 @@
 // Hilfsskript für smoke.sh: Session im curl-Cookie-Jar als abgelaufen markieren bzw. prüfen, ob sie erneuert wurde.
-//   node scripts/session-ablaufen.mjs ablaufen <jar>   → expires_at der Supabase-Session in die Vergangenheit
-//   node scripts/session-ablaufen.mjs pruefen  <jar>   → Exit 0, wenn die Session wieder in der Zukunft abläuft
+//   node scripts/session-ablaufen.mjs ablaufen <jar>      → expires_at der Supabase-Session in die Vergangenheit
+//   node scripts/session-ablaufen.mjs bald     <jar>      → expires_at in 200 s (bald, aber noch gültig)
+//   node scripts/session-ablaufen.mjs pruefen  <jar> [s]  → Exit 0, wenn die Session noch mindestens s Sekunden gilt
 // Format des Cookies (@supabase/ssr): "base64-" + base64url(JSON), bei Überlänge auf <name>.0, <name>.1 … verteilt.
 import { readFileSync, writeFileSync } from 'node:fs';
 
@@ -21,9 +22,9 @@ const session = JSON.parse(Buffer.from(wert.replace(/^base64-/, ''), 'base64url'
 const jetzt = Math.floor(Date.now() / 1000);
 
 if (modus === 'pruefen') {
-  process.exit(session.expires_at > jetzt ? 0 : 1);
-} else if (modus === 'ablaufen') {
-  session.expires_at = jetzt - 60;
+  process.exit(session.expires_at > jetzt + Number(process.argv[4] ?? 0) ? 0 : 1);
+} else if (modus === 'ablaufen' || modus === 'bald') {
+  session.expires_at = modus === 'bald' ? jetzt + 200 : jetzt - 60;
   const neu = 'base64-' + Buffer.from(JSON.stringify(session)).toString('base64url');
   // Wie @supabase/ssr aufteilen (je 3180 Zeichen; ungeteilt, wenn es passt) – sonst lehnt curl zu große Cookies ab
   const stuecke = neu.match(/.{1,3180}/g);
@@ -37,5 +38,5 @@ if (modus === 'pruefen') {
   const rest = zeilen.filter((z) => !treffer.includes(z) && z !== '');
   writeFileSync(jar, [...rest, ...cookies, ''].join('\n'));
 } else {
-  throw new Error('Modus: ablaufen | pruefen');
+  throw new Error('Modus: ablaufen | bald | pruefen');
 }

@@ -1,0 +1,9 @@
+{
+  "llm_base_url": "http://everlast-ollama:11434",
+  "embed_model": "bge-m3",
+  "chat_model": "qwen3.5:2b",
+  "modell_ids": {
+    "bge-m3": "790764642607",
+    "qwen3.5:2b": "0689d44085e0"
+  }
+}

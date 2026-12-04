@@ -69,7 +69,8 @@ esac
 [ "$(gesundheit "$ziel")" = healthy ] || { zurueck_zu "$alt" "${aktiv:-}"; fehler "Gate 1 (Health) – $ziel ist nicht gesund" 3; }
 
 schritt "Gate 2: Smoke-Test gegen die Preview"
-if ! bash scripts/smoke.sh "http://preview.notebook.localhost"; then
+# Modelle zuerst (beim ersten Mal ein Download); ohne sie kann der Smoke-Test nicht bestehen
+if ! bash scripts/llm-bereit.sh || ! bash scripts/smoke.sh "http://preview.notebook.localhost"; then
   zurueck_zu "$alt" "${aktiv:-}"; fehler "Gate 2 (Smoke) – Preview $ziel besteht den Smoke-Test nicht" 4
 fi
 

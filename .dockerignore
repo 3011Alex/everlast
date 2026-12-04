@@ -11,6 +11,7 @@
 apps/web/node_modules/
 apps/web/.next/
 apps/web/Dockerfile
+apps/web/**/*.test.js
 apps/worker/node_modules/
 apps/worker/Dockerfile
 apps/worker/**/*.test.js

@@ -45,6 +45,14 @@ if [ "$(uname -s)" = "Linux" ]; then
   echo "System"
   instanzen=$(sysctl -n fs.inotify.max_user_instances 2>/dev/null || echo 0)
   if [ "$instanzen" -ge 512 ]; then ok "inotify-Instanzen: $instanzen"; else warn "inotify-Instanzen nur $instanzen (empfohlen ≥ 512)"; fi
+  # Supabase, zwei App-Farben, Worker und Sprachmodell (Ollama bis 6 GB) laufen gleichzeitig
+  ram=$(awk '/MemTotal/ { print int($2 / 1024 / 1024) }' /proc/meminfo)
+  if [ "$ram" -ge 12 ]; then ok "Arbeitsspeicher: $ram GB"; else warn "Arbeitsspeicher nur $ram GB (empfohlen ≥ 12 GB; WSL: memory in .wslconfig)"; fi
+  # Ollama-Image ~9 GB, Modelle ~4 GB, Supabase-Images ~5 GB
+  ziel=$(docker info -f '{{.DockerRootDir}}' 2>/dev/null || echo /)
+  frei=$(df -BG --output=avail "$ziel" 2>/dev/null | tail -1 | tr -dc 0-9)
+  if [ -z "$frei" ]; then warn "Freier Platz für Docker nicht ermittelbar ($ziel; z. B. Docker Desktop) – empfohlen ≥ 20 GB"
+  elif [ "$frei" -ge 20 ]; then ok "Freier Platz für Docker: $frei GB"; else warn "Nur $frei GB frei für Docker (empfohlen ≥ 20 GB)"; fi
 fi
 
 if [ "$fehler" -ne 0 ]; then echo; echo "Nicht alle Voraussetzungen erfüllt."; exit 1; fi

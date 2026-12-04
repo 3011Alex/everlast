@@ -16,7 +16,7 @@ make release            # = scripts/release.sh, released immer HEAD
 | Migrationen | `supabase migration up`, danach Passwort der Worker-Rolle setzen (`worker-passwort.sh`) | Abbruch, App unverändert |
 | Neue Farbe | Inaktive Farbe bekommt das Image, der Worker das neue Worker-Image (er ist nicht blue/green, ADR 0005); `preview.notebook.localhost` zeigt darauf. Vorher prüft das Skript am Plan, dass die aktive Farbe, ihre Route, Caddy und das Netz unverändert bleiben | Exit 6, nichts angewendet, Stand zurückgeschrieben |
 | Gate 1: Health | `tofu apply` wartet auf „healthy“ (Supabase erreichbar, Schlüssel gültig) | Exit 3, vorheriger Stand wiederhergestellt¹ |
-| Gate 2: Smoke | `scripts/smoke.sh` gegen die Preview: Login, CSRF-Abweisung, Notebook anlegen, wiederfinden, Session-Refresh nach Ablauf, Quelle hochladen → vom Worker verarbeitet (`ready`) → löschen ohne Datei-Reste, Logout | Exit 4, vorheriger Stand wiederhergestellt¹ |
+| Gate 2: Smoke | `scripts/smoke.sh` gegen die Preview: Login, CSRF-Abweisung, Notebook anlegen, wiederfinden, Session-Refresh nach Ablauf, Quelle hochladen → vom Worker verarbeitet (`ready`) → Frage im Chat (Antwort-Stream, gespeichert; mit Fake-LLM auch das Zitat) → löschen ohne Datei-Reste, Logout. Vorher lädt `llm-bereit.sh` fehlende Modelle | Exit 4, vorheriger Stand wiederhergestellt¹ |
 | Umschalten | `notebook.localhost` → neue Farbe (Routen-Datei atomar ersetzt, kein Caddy-Reload; laufende Requests laufen zu Ende); danach muss `notebook.localhost` die neue Farbe melden | Exit 5, alte Farbe bleibt bzw. wird wieder aktiv¹ |
 
 ¹ Auch die Wiederherstellung läuft über die Plan-Prüfung. Lehnt sie den Plan ab, meldet das Skript eine WARNUNG:
@@ -47,11 +47,24 @@ Bestehende Migrationen ändern ist verboten (CI-Check `migrations-append-only.sh
 
 ## Fallstricke
 
-- Gate 2 braucht ein Embedding-Modell. Bis Etappe 4c (Ollama-Container) vorher `make fake-llm` ausführen
-  (Test-Double, schreibt `infra/live/local/llm.auto.tfvars.json`) oder dort einen eigenen Ollama-Server eintragen.
+- Gate 2 braucht das Sprachmodell. Standard ist der Ollama-Container (`infra/live/local/llm-standard.json`);
+  das erste Release lädt die Modelle (~4 GB). Ohne Modell: `make fake-llm` (Test-Double, schreibt
+  `infra/live/local/llm.auto.tfvars.json`); eigener Server: dort `llm_base_url`/`chat_model` eintragen.
+- Chat-Modell wechseln (`chat_model` in `llm.auto.tfvars.json`): `make release` – das neue Modell läuft erst in
+  der neuen Farbe, Gate 2 prüft es, `make rollback` stellt das alte wieder her. Embedding-Modell und Server
+  (`embed_model`, `llm_base_url`) gelten dagegen für Worker und beide Farben gleich: `make up && make release`
+  (`make up` ersetzt beide Farben auf einmal, kurze Unterbrechung; die `make release`-Vorprüfung lehnt die
+  Änderung vorher ab). Das Release ist nötig, weil die Chat-URL (`LLM_BASE_URL`) in der Farb-Umgebung steht und
+  sonst noch auf den alten Server zeigt. Ein neues Embedding-Modell heißt zudem: alle Quellen neu einbetten
+  (ADR 0005).
+- Ollama-Image (wie Caddy per Digest gepinnt, `ollama_image` in `infra/modules/local-stack/variables.tf`) und die
+  erwarteten Modell-IDs (`llm-standard.json`) aktualisiert Dependabot nicht – bewusst von Hand.
 - Nach einem Neustart von Docker (z. B. wenn WSL die Distribution im Leerlauf beendet) fehlt die Edge Runtime der
   lokalen Supabase – ihr Container hat keine Restart-Policy. Symptom: Upload und Smoke-Test scheitern mit 503.
   Abhilfe: `pnpm exec supabase stop && make db-up`, danach `make up`.
+- Dasselbe Symptom (Upload scheitert, Log der Edge Runtime: „failed to determine entrypoint“) nach einem
+  Branch-Wechsel, der `supabase/functions` neu anlegt: Der Bind-Mount zeigt noch auf das alte Verzeichnis.
+  Abhilfe: `docker restart supabase_edge_runtime_everlast`.
 
 - Nur committete Stände werden released (sauberer Working Tree).
 - Sessions sind pro Host getrennt (Cookies ohne Domain): Wer auf der Preview angemeldet ist, ist es nicht auf

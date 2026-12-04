@@ -17,6 +17,8 @@
 		X-Content-Type-Options nosniff
 		X-Frame-Options DENY
 		Referrer-Policy strict-origin-when-cross-origin
+		# Zweite Sicherung neben „Antworten nur als Text“: keine fremden Bilder, Verbindungen, Formularziele
+		Content-Security-Policy "img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'self'; frame-ancestors 'none'"
 		-Server
 	}
 }
