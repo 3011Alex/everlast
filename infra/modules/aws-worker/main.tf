@@ -7,7 +7,7 @@ locals {
   ssm_pfad = "/${var.name}/${var.umgebung}/worker"
   # Laufzeit-Konfiguration des Workers (wie lokal, ADR 0005). Anlegen und Werte setzen nur per Runbook, nie OpenTofu
   parameter = ["PGHOST", "PGPORT", "PGDATABASE", "PGUSER", "PGPASSWORD", "LLM_BASE_URL", "EMBED_MODEL",
-  "STORAGE_ORIGIN", "SENTRY_DSN", "SUPABASE_CA_B64"]
+  "CHAT_MODEL", "STORAGE_ORIGIN", "SENTRY_DSN", "SUPABASE_CA_B64"]
   user_data = templatefile("${path.module}/cloud-init.yaml.tftpl", {
     # komprimiert: user_data darf höchstens 16 KB groß sein
     harden_gz    = base64gzip(file("${path.module}/../../hardening/harden.sh"))

@@ -1,5 +1,6 @@
 // Ingest-Worker: holt Nachrichten aus der pgmq-Queue „ingest“, lädt die geprüfte Datei über die signierte URL,
-// zerlegt sie in Abschnitte, berechnet Embeddings (Ollama-API) und schreibt die Chunks.
+// zerlegt sie in Abschnitte, berechnet Embeddings (Ollama-API) und schreibt die Chunks. Aus der Queue
+// „praesentation“ erstellt er Präsentationen aus den Quellen eines Notebooks (ADR 0011); Ingest hat Vorrang.
 //
 // Rechte: nur die Datenbank-Rolle ingest_worker (PG*-Umgebungsvariablen), kein Supabase-Schlüssel.
 // Zustellung „mindestens einmal“: Chunks einer Quelle werden in einer Transaktion ersetzt (idempotent), die
@@ -11,6 +12,7 @@ import pg from 'pg';
 import { PARSER_ARGS } from './kindprozess.js';
 import { fehlerMelden, sentryLeeren, sentryStarten } from '@everlast/sentry';
 import { zerlegen } from './zerlegen.js';
+import { auswaehlen, bereinigen, MAX_ABSCHNITTE, NUM_CTX, NUM_PREDICT, promptBauen, SCHEMA, streamLesen } from './praesentation.js';
 
 const umgebung = (name, standard) => {
   const wert = process.env[name] ?? standard;
@@ -19,6 +21,8 @@ const umgebung = (name, standard) => {
 };
 const LLM_BASE_URL = umgebung('LLM_BASE_URL');
 const EMBED_MODEL = umgebung('EMBED_MODEL', 'bge-m3');
+// Modell für Präsentationen: folgt dem Stack (Worker), nicht der Farbe der App (docs/runbooks/release.md)
+const CHAT_MODEL = umgebung('CHAT_MODEL');
 // Nur signierte URLs des eigenen Storage werden geladen (Schutz gegen SSRF über manipulierte Nachrichten)
 const STORAGE_ORIGIN = new URL(umgebung('STORAGE_ORIGIN')).origin;
 const MAX_CHUNKS = Number(umgebung('MAX_CHUNKS', '2000'));
@@ -27,6 +31,8 @@ const MAX_VERSUCHE = 3;
 const VT_S = 120; // Sichtbarkeit einer gelesenen Nachricht; wird während der Arbeit alle 60 s verlängert
 const DIMENSIONEN = 1024;
 const QUEUE = 'ingest';
+const QUEUE_PRAES = 'praesentation';
+const PRAES_ZEITLIMIT_MS = 15 * 60_000;
 sentryStarten({ beenden: true });
 
 // Fehler, bei denen ein erneuter Versuch nichts ändert: Quelle sofort auf failed. Die Meldung sieht der Nutzer.
@@ -51,7 +57,8 @@ process.once('SIGTERM', async () => {
   kind?.kill('SIGKILL');
   // Laufende Nachricht sofort wieder freigeben, statt die Sichtbarkeit ablaufen zu lassen
   if (aktuelleNachricht !== null) {
-    await db.query('select pgmq.set_vt($1::text, $2::bigint, 0)', [QUEUE, aktuelleNachricht]).catch(() => {});
+    await db.query('select pgmq.set_vt($1::text, $2::bigint, 0)', [aktuelleNachricht.queue, aktuelleNachricht.id])
+      .catch(() => {});
   }
   await sentryLeeren();
   process.exit(0);
@@ -219,16 +226,105 @@ async function verarbeiten({ msg_id: msgId, read_ct: versuche, message }) {
   }
 }
 
-log('gestartet', { llm: new URL(LLM_BASE_URL).host, modell: EMBED_MODEL });
+// Präsentation: Abschnitte nur über praesentation_abschnitte (gilt nur für eine Präsentation in Arbeit), Folien vom
+// Sprachmodell als strukturierte Ausgabe, nachsichtig bereinigt. Unbrauchbare Antworten scheitern sofort – ein
+// zweiter Versuch mit demselben Prompt liefert meist dasselbe. Wird die Präsentation gelöscht, bricht die Anfrage ab
+// und Ollama hört auf zu rechnen.
+async function praesentieren({ msg_id: msgId, read_ct: versuche, message }) {
+  const id = message?.presentation_id;
+  const archivieren = () => db.query('select pgmq.archive($1::text, $2::bigint)', [QUEUE_PRAES, msgId]);
+  const setzen = (status, e = {}) => db.query(
+    `update public.presentations set status = $2, error = $3, titel = $4, folien = $5, quellen = $6, updated_at = now()
+     where id = $1 and status in ('pending', 'processing')`,
+    [id, status, e.fehler ?? null, e.titel ?? null, JSON.stringify(e.folien ?? []), JSON.stringify(e.quellen ?? [])],
+  );
+  const { rows } = await db.query('select status from public.presentations where id = $1', [id]);
+  // Gelöscht oder schon erledigt (erneute Zustellung nach einem Absturz): nichts zu tun
+  if (!rows[0] || ['ready', 'failed'].includes(rows[0].status)) return archivieren();
+  if (versuche > MAX_VERSUCHE) {
+    await setzen('failed', { fehler: 'Erstellung mehrfach abgebrochen' });
+    log('praesentation_aufgegeben', { presentation_id: id, versuche });
+    fehlerMelden(new Error('Präsentation mehrfach abgebrochen'), { presentation_id: id, versuche });
+    return archivieren();
+  }
+
+  const abbruch = new AbortController();
+  const zeit = setTimeout(() => abbruch.abort(new Endgueltig('Zeitlimit überschritten')), PRAES_ZEITLIMIT_MS);
+  const wache = setInterval(async () => {
+    const { rowCount } = await db.query('select 1 from public.presentations where id = $1', [id]).catch(() => ({ rowCount: 1 }));
+    if (rowCount === 0) abbruch.abort(new Error('gelöscht'));
+  }, 10_000);
+  const verlaengern = setInterval(() => {
+    db.query('select pgmq.set_vt($1::text, $2::bigint, $3::integer)', [QUEUE_PRAES, msgId, VT_S]).catch((e) => log('verlaengern_fehlgeschlagen', { fehler: e.message }));
+  }, 60_000);
+  const beginn = Date.now();
+  try {
+    await setzen('processing');
+    const { rows: stichprobe } = await db.query(
+      'select source_id, titel, page, content from public.praesentation_abschnitte($1, $2)', [id, MAX_ABSCHNITTE]);
+    const abschnitte = auswaehlen(stichprobe);
+    if (abschnitte.length === 0) throw new Endgueltig('Keine verarbeiteten Quellen');
+    const res = await fetch(`${LLM_BASE_URL}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: CHAT_MODEL,
+        messages: promptBauen(abschnitte),
+        stream: true,
+        think: false,
+        format: SCHEMA,
+        options: { temperature: 0.2, num_ctx: NUM_CTX, num_predict: NUM_PREDICT },
+      }),
+      signal: abbruch.signal,
+    });
+    if (!res.ok) throw new Error(`LLM: HTTP ${res.status}`);
+    const antwort = await streamLesen(res.body);
+    if (antwort.doneReason === 'length') throw new Endgueltig('Antwort des Modells zu lang');
+    const ergebnis = bereinigen(antwort.inhalt, abschnitte);
+    if (!ergebnis) throw new Endgueltig('Das Modell hat keine brauchbare Präsentation geliefert');
+    await setzen('ready', ergebnis);
+    await archivieren();
+    log('praesentation_fertig', { presentation_id: id, folien: ergebnis.folien.length, abschnitte: abschnitte.length, dauer_ms: Date.now() - beginn });
+  } catch (e) {
+    if (stopp) return;
+    const grund = abbruch.signal.aborted ? abbruch.signal.reason : e;
+    const { rowCount } = await db.query('select 1 from public.presentations where id = $1', [id]).catch(() => ({ rowCount: 1 }));
+    if (rowCount === 0) {
+      log('praesentation_geloescht', { msg_id: msgId });
+      return archivieren();
+    }
+    if (grund instanceof Endgueltig || versuche >= MAX_VERSUCHE) {
+      await setzen('failed', { fehler: grund instanceof Endgueltig ? grund.message : 'Erstellung fehlgeschlagen' });
+      await archivieren();
+      log('praesentation_fehlgeschlagen', { presentation_id: id, versuche, fehler: grund.message });
+      if (!(grund instanceof Endgueltig)) fehlerMelden(grund, { presentation_id: id, versuche });
+    } else {
+      log('praesentation_neuer_versuch_spaeter', { presentation_id: id, versuche, fehler: grund.message });
+    }
+  } finally {
+    clearTimeout(zeit);
+    clearInterval(wache);
+    clearInterval(verlaengern);
+  }
+}
+
+log('gestartet', { llm: new URL(LLM_BASE_URL).host, modell: EMBED_MODEL, chat_modell: CHAT_MODEL });
 while (!stopp) {
   try {
-    const { rows } = await db.query('select msg_id, read_ct, message from pgmq.read($1::text, $2::integer, 1)', [QUEUE, VT_S]);
+    // Ingest zuerst: Eine neue Quelle soll nicht hinter einer minutenlangen Präsentation warten, wenn es sich
+    // vermeiden lässt (läuft eine schon, wartet sie trotzdem – Ausbau: worker_count 2, ADR 0011)
+    let queue = QUEUE;
+    let { rows } = await db.query('select msg_id, read_ct, message from pgmq.read($1::text, $2::integer, 1)', [queue, VT_S]);
+    if (rows.length === 0) {
+      queue = QUEUE_PRAES;
+      ({ rows } = await db.query('select msg_id, read_ct, message from pgmq.read($1::text, $2::integer, 1)', [queue, VT_S]));
+    }
     if (rows.length === 0) {
       await new Promise((r) => setTimeout(r, 1000));
       continue;
     }
-    aktuelleNachricht = rows[0].msg_id;
-    await verarbeiten(rows[0]);
+    aktuelleNachricht = { queue, id: rows[0].msg_id };
+    await (queue === QUEUE ? verarbeiten(rows[0]) : praesentieren(rows[0]));
   } catch (e) {
     log('fehler', { fehler: e.message });
     fehlerMelden(e);

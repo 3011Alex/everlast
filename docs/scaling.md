@@ -70,6 +70,9 @@ den Faktor 12 kleiner. Die Plattform hätte also Reserve, das Modell nicht.
   Session-Pooler. Im Session-Modus belegt jede davon dauerhaft einen Platz im Pool, und der ist auf kleinen
   Compute-Stufen klein. 20 Worker heißen bis zu 40 Verbindungen: vorher Pool-Größe bzw. `instance_size` prüfen.
   Darüber: Transaktions-Pooler oder weniger, dafür parallel arbeitende Worker.
+- **Präsentationen teilen sich das Modell mit Chat und Ingest** (ADR 0011). Bei `OLLAMA_NUM_PARALLEL=1` warten
+  Chat-Antworten, solange ein Foliensatz entsteht, und ein Worker ist bis zu 15 min belegt. Lokal genügt das; mit
+  mehreren Nutzern: mindestens zwei Worker und ein Modell-Server mit parallelen Slots.
 - **Fairness vor Größe.** Ohne Kontingent je Nutzer kann ein großer Upload alle anderen verzögern (ADR 0005). Ein
   Limit für offene Quellen je Nutzer in der Edge Function kommt vor mehr Kapazität.
 - **Chat:** Die Suche ist exakt je Notebook (btree auf `notebook_id`). Das bleibt bei einigen tausend Abschnitten

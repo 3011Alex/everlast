@@ -88,6 +88,12 @@ sequenceDiagram
 Der Chat läuft über die Route `/api/chat` mit dem Token des Nutzers: Frage einbetten → `match_chunks` (RLS) →
 Antwort als Stream mit Zitaten (ADR 0006).
 
+Eine Präsentation entsteht im Hintergrund: Die App legt mit dem Token des Nutzers eine Zeile in `presentations` an
+(RLS prüft Notebook und verarbeitete Quellen), ein Trigger reiht sie in die Queue `praesentation` ein. Der Worker
+holt eine Stichprobe der Abschnitte über `praesentation_abschnitte`, lässt das Modell per JSON-Schema Folien mit
+Quellennummern schreiben, bereinigt sie und speichert das Ergebnis. Die Folienseite lädt neu, bis es fertig ist;
+PDF über den Druckdialog (ADR 0011).
+
 ## Release
 
 ```mermaid

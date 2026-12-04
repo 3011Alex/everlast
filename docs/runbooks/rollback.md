@@ -27,6 +27,10 @@ make rollback           # = scripts/rollback.sh
 - **Datenbank:** Migrationen bleiben angewendet. Weil Releases Expand/Contract folgen ([release.md](release.md)),
   läuft die alte Version mit dem neuen Schema. Ist eine Migration selbst das Problem: Forward-Fix.
 - **Daten:** Was die neue Version geschrieben hat, bleibt.
+- **Präsentationen (ADR 0011):** Geht der Rollback hinter das Release mit Präsentationen zurück, liest der alte
+  Worker die Queue `praesentation` nicht und die alte App zeigt sie nicht. Angeforderte Präsentationen bleiben
+  liegen, bis wieder ein neuer Worker läuft; der erstellt sie dann (oder archiviert die Nachricht, wenn die Zeile
+  inzwischen gelöscht ist).
 
 ## Prüfen
 

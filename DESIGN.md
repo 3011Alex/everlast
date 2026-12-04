@@ -50,6 +50,9 @@ Alle Textfarben erreichen mindestens 4,5:1 auf ihrem Grund.
 | `.blase.frage` / `.blase.antwort` | Gespräch | Frage rechts im Akzent, Antwort links als Karte mit `.zitate` (`[n] Titel, S. x`) |
 | `.zitate` (`zitat.js`) | Beleg je Zitat | `details` ohne JS: aufgeklappt der zitierte Abschnitt; bei PDFs ein Link „Im PDF öffnen (S. x)“ auf `/quellen/<id>/datei#page=x` (Handy-Browser ignorieren die Seite oft) |
 | `.eingabe` | Frage stellen | Textarea + Knopf; die Live-Region sagt nur „Antwort läuft“ und „fertig“ an |
+| `.praes-karte` | Präsentation im Quellen-Panel | Nur sichtbar, wenn eine Quelle bereit ist; Status als Text, Link zur Folienseite, kein `data-status` |
+| `.folienleiste` | Präsentation „Folienleiste“ | Ab 900 px Leiste links (`15rem`, `aria-current`) und Folie (16:9 als Mindestmaß, wächst mit dem Text); darunter `.zitate.folie-quellen` mit den Belegen der Folie. Unter 900 px Aufklapper „n · Titel“ statt Leiste, Zurück/Weiter je halbe Breite. Folienwahl per Link `?folie=n`, alle Folien im HTML (`.folie-aus` auf dem Bildschirm verborgen) |
+| Druck (`@media print`) | „Als PDF speichern“ | Druckdialog des Browsers: alle Folien, eine je Seite, A4 quer; Kopf, Leiste und Knöpfe ausgeblendet, Belege zugeklappt |
 | `.meldung` | Fehler (`?fehler=`) | Steht über den Spalten, ist also auf dem Handy in beiden Ansichten sichtbar |
 
 ## Layout und Handy
@@ -73,3 +76,5 @@ Alle Textfarben erreichen mindestens 4,5:1 auf ihrem Grund.
 - Genau ein `data-status` je Quelle, genau ein Formular `action="/quellen/<id>/loeschen"` je Quelle; es leitet
   auf `/notebooks/<id>?ansicht=quellen` zurück.
 - `data-rolle` an jeder Nachricht, `data-zitate` an der Zitatliste, die E-Mail des Nutzers auf der Startseite.
+- Folienseite: `data-praesentation` (`keine`, `pending`, `processing`, `ready`, `failed`) genau einmal, `data-folie="n"`
+  an jeder Folie.

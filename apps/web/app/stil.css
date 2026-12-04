@@ -157,6 +157,43 @@ input[type=file]::file-selector-button {
 
 .fuss { padding: .75rem 1.75rem; font-size: .75rem; color: var(--text-leise); }
 
+/* Präsentation „Folienleiste“: Leiste links, Folie rechts, Quellen der Folie darunter (Handy: Aufklapper statt Leiste) */
+.praes-karte { padding: .75rem 1rem; border: 1px solid var(--linie); border-radius: var(--radius); background: var(--flaeche); display: grid; gap: .4rem; font-size: .875rem; }
+.praes-karte p { color: var(--text-leise); }
+.praes-karte form { margin: 0; }
+.praes-kopf { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1rem; }
+.praes-aktionen { display: flex; flex-wrap: wrap; gap: .5rem; }
+.praes-aktionen .knopf-leise { min-height: 2.75rem; }
+.praes-aktionen form, .praes-hinweis form { margin: 0; }
+.praes-hinweis { max-width: 42rem; padding: 1rem; border: 1px solid var(--linie); border-radius: var(--radius); background: var(--flaeche); display: grid; gap: .75rem; justify-items: start; }
+.praes-hinweis[role=status] { border-color: var(--arbeit-grund); background: var(--arbeit-grund); color: var(--arbeit-text); }
+.praes-fehler { border-color: var(--fehler-linie); background: #fff7f7; }
+.folienleiste { display: grid; gap: 1rem; }
+.folien-nav { display: none; }
+.folien-nav ol, .folien-wahl ol { list-style: none; margin: 0; padding: 0; display: grid; gap: .2rem; }
+.folien-nav a, .folien-wahl a { display: flex; gap: .6rem; padding: .6rem; border-radius: var(--radius-klein); color: var(--text); text-decoration: none; font-size: .875rem; }
+.folien-nav a span { flex: none; width: 1.25rem; color: var(--text-leise); }
+.folien-nav a:hover, .folien-wahl a:hover { background: var(--grund); }
+.folien-nav a[aria-current], .folien-wahl a[aria-current] { background: var(--arbeit-grund); color: var(--akzent-dunkel); font-weight: 600; }
+.folien-nav a[aria-current] span { color: inherit; }
+.folien-wahl { border: 1px solid var(--rahmen-feld); border-radius: var(--radius); background: var(--flaeche); }
+.folien-wahl summary { cursor: pointer; min-height: 3rem; display: flex; align-items: center; padding: 0 .9rem; }
+.folien-wahl ol { padding: 0 .5rem .5rem; }
+.folien-wahl a { min-height: 2.75rem; align-items: center; font-size: 1rem; }
+.folien { min-width: 0; display: flex; flex-direction: column; gap: .9rem; }
+.folie-block { display: grid; gap: .9rem; }
+.folie-block.folie-aus { display: none; }
+/* 16:9 als Mindestmaß: längerer Text lässt die Folie wachsen statt abzuschneiden */
+.folie { padding: 1.1rem 1.25rem; background: var(--flaeche); border: 1px solid var(--linie); border-radius: 12px; display: flex; flex-direction: column; gap: .75rem; }
+.folie h2 { font-size: 1.3rem; font-weight: 600; line-height: 1.3; }
+.folie ul { margin: 0; padding-left: 1.2rem; display: grid; gap: .55rem; line-height: 1.45; }
+.folie sup { color: var(--akzent); font-weight: 600; }
+.folie-quellen { padding: .6rem 1rem; border: 1px solid var(--linie); border-radius: var(--radius); background: var(--flaeche); font-size: .875rem; }
+.blaettern { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+.blaettern a { display: flex; justify-content: center; align-items: center; min-height: 3rem; text-decoration: none; }
+.blaettern a.knopf { color: var(--akzent-text); }
+.praes-zurueck { font-size: .875rem; }
+
 /* Handy: eine Spalte, Umschalter zeigt Quellen ODER Chat (beide bleiben im HTML, der Chat bleibt montiert) */
 @media (max-width: 899px) {
   /* Kopf in einer Zeile: Marke, E-Mail (gekürzt), Abmelden; der Titel steht im h1, die Marke führt zur Übersicht */
@@ -181,4 +218,30 @@ input[type=file]::file-selector-button {
   .panel { overflow: hidden; padding: 6px; margin: -6px; }
   .panel-quellen { overflow: auto; padding-right: .5rem; }
   .verlauf { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column-reverse; padding-right: .5rem; }
+  .folienleiste { grid-template-columns: 15rem minmax(0, 1fr); align-items: start; }
+  .folien-nav { display: grid; gap: .4rem; position: sticky; top: 1rem; padding: .75rem; border: 1px solid var(--linie); border-radius: var(--radius); background: var(--flaeche); }
+  .folien-nav .panel-titel { padding: 0 .6rem; }
+  .folien-wahl, .praes-zurueck { display: none; }
+  .folie { aspect-ratio: 16 / 9; padding: 2.5rem 3rem; gap: 1.5rem; }
+  .folie h2 { font-size: 2rem; }
+  .folie ul { font-size: 1.2rem; gap: .75rem; }
+  .blaettern { grid-template-columns: auto auto; justify-content: space-between; }
+  .blaettern a { min-width: 8rem; }
+}
+
+/* Druck = PDF: alle Folien im Querformat, eine je Seite, mit ihren Quellen (Auszüge zugeklappt) */
+@media print {
+  @page { size: A4 landscape; margin: 12mm; }
+  :root { background: #fff; }
+  .kopf, .fuss, .praes-aktionen, .folien-nav, .folien-wahl, .blaettern, .praes-zurueck, .meldung { display: none !important; }
+  .inhalt { max-width: none; padding: 0; }
+  .folienleiste { display: block; }
+  .folie-block.folie-aus { display: grid; }
+  .folie-quellen summary { list-style: none; }
+  .folie-quellen summary::-webkit-details-marker { display: none; }
+  .folie-block { break-inside: avoid; }
+  .folie-block + .folie-block { break-before: page; }
+  .folie { aspect-ratio: auto; min-height: 120mm; padding: 12mm 14mm; gap: 8mm; border-color: var(--linie-stark); }
+  .folie h2 { font-size: 26pt; }
+  .folie ul { font-size: 15pt; }
 }
