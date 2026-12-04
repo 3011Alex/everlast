@@ -36,9 +36,11 @@ module "org" {
 }
 
 output "konto_ids" {
-  value = module.org.konto_ids
+  sensitive = true # nicht ins öffentliche CI-Log; lesen: tofu output -json
+  value     = module.org.konto_ids
 }
 
 output "organization_id" {
-  value = module.org.organization_id
+  sensitive = true # nicht ins öffentliche CI-Log; lesen: tofu output -json
+  value     = module.org.organization_id
 }

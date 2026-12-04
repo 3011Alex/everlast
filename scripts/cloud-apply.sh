@@ -4,8 +4,9 @@
 #   cloud-apply.sh plan    → Plan in die Job-Zusammenfassung, Digest nach $GITHUB_OUTPUT (digest=…)
 #   cloud-apply.sh apply   → plant neu; nur wenn der Plan dem freigegebenen gleicht (DIGEST), wird er angewendet
 # Umgebung: ROOT, AWS_ROLE_ARN, TFVARS_<ROOT> (Inhalt der tfvars, Environment-Secret), im apply-Modus DIGEST.
-# Das Repo ist öffentlich und damit auch Logs und Job-Zusammenfassungen: Werte (Konto-Mails, IDs) erscheinen dort
-# nie – die Zusammenfassung nennt nur Aktion und Adresse jeder Änderung.
+# Das Repo ist öffentlich und damit auch Logs und Job-Zusammenfassungen. Deshalb: Die Zusammenfassung nennt je
+# Änderung nur Aktion, Adresse und die Namen geänderter Attribute; die Ausgabe von plan/apply wird verworfen bzw.
+# auf Abschluss- und Fehlerzeilen gefiltert. Fehlermeldungen können trotzdem Werte enthalten (ADR 0008).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 modus="${1:?plan oder apply}"
@@ -39,10 +40,16 @@ case "$modus" in
   plan)
     {
       echo "### Plan für \`infra/live/$ROOT\` – vor der Freigabe des Apply-Jobs prüfen"
-      echo 'Nur Aktionen und Adressen; Werte zeigt `tofu plan` lokal mit derselben Rolle.'
+      echo 'Aktion, Adresse und geänderte Attribute – ohne Werte (öffentliches Repo, ADR 0008).'
       echo '```'
-      jq -r '.resource_changes[] | select(.change.actions != ["no-op"])
-        | "\(.change.actions | join("+"))\t\(.address)"' <<<"$plan_json"
+      jq -r '.resource_changes[] | select(.change.actions != ["no-op"]) | .change as $c
+        | "\($c.actions | join("+"))\t\(.address)\t"
+          + if $c.before == null then "(neu)"
+            elif $c.after == null then "(entfernt)"
+            else [($c.after | keys[]) as $k
+                  | select($c.before[$k] != $c.after[$k] or ($c.after_unknown[$k] // false) != false) | $k]
+                 | join(", ")
+            end' <<<"$plan_json"
       echo '```'
       echo "Digest: \`$digest\`"
     } >>"$GITHUB_STEP_SUMMARY"
@@ -50,7 +57,8 @@ case "$modus" in
     ;;
   apply)
     [ "$digest" = "${DIGEST:?}" ] || { echo "FEHLER: Plan weicht vom freigegebenen ab ($digest ≠ $DIGEST) – nichts angewendet" >&2; exit 1; }
-    tofu -chdir="$dir" apply -input=false tfplan
+    tofu -chdir="$dir" apply -input=false -no-color tfplan | grep -E '^(Apply complete|Error)' || {
+      echo "FEHLER: Apply gescheitert – Details nur im Plan-Kontext, nicht im öffentlichen Log" >&2; exit 1; }
     ;;
   *) echo "FEHLER: plan oder apply" >&2; exit 1 ;;
 esac

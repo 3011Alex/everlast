@@ -15,6 +15,7 @@ tar --exclude=.terraform --exclude='*.tfstate*' --exclude='*.auto.tfvars*' -cf -
 src="$root"
 root="$tmp/$root"
 override="$root/ci_override.tf"
+export TF_DATA_DIR="$tmp/data" # nie ein vorhandenes (z. B. global gesetztes) Datenverzeichnis mitbenutzen
 
 {
   echo '# Erzeugt von scripts/cloud-plan.sh – nur für den Plan ohne Konto, nie committen'

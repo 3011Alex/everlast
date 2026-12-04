@@ -23,9 +23,11 @@ die sich nicht als Code abbilden lassen.
 | 6 | Admin oder CI | **log-archive** mit `konto_rolle_arn = arn:aws:iam::<log-archive-id>:role/OrganizationAccountAccessRole`, `account_id`, `management_account_id`, `organization_id` (Ausgaben von management) | Bucket und KMS-Schlüssel für den Organisations-Trail |
 | 7 | Admin oder CI | **management** mit `trail` = Ausgabe `trail` von log-archive | Organisations-Trail über alle Konten und Regionen, mit Log-Validierung |
 | 8 | Admin (Konsole) | Personen in Identity Center anlegen und den Gruppen `plattform-admins` bzw. `entwickler` zuordnen | Personen gehören nicht in den Code |
-| 9 | Admin (Konsole) | Permission-Set `Bootstrap` aus Schritt 2 samt Zuweisung löschen. Den Zugang zum Management-Konto gibt es ab jetzt nur noch über CI bzw. eine bewusst angelegte Notfall-Zuweisung | Kein Zugang außerhalb des Codes, der dauerhaft liegen bleibt |
+| 9 | Admin (Konsole) | Die Zuweisung des Permission-Sets `Bootstrap` vom Admin-Benutzer auf eine Gruppe `notfall` umstellen: höchstens zwei Personen, MFA. Jede Nutzung steht im Organisations-Trail | Änderungen laufen ab jetzt über CI. Für Prüfen, Fehlersuche und Zurück bleibt ein bewusster, kleiner Notfallzugang |
 
 ## Prüfen
+
+Mit dem Notfallzugang (`aws sso login`, Permission-Set `Bootstrap`):
 
 - `aws organizations list-accounts`: vier Konten, `ACTIVE`.
 - In einem Member-Konto `aws ec2 describe-instances --region us-east-1` → `AccessDenied` (SCP Regionen).
@@ -33,6 +35,8 @@ die sich nicht als Code abbilden lassen.
 - `tofu plan` in jedem Root: keine Änderungen.
 
 ## Zurück
+
+Mit dem Notfallzugang:
 
 - **Organisation, Konten, State- und Trail-Bucket** sind mit `prevent_destroy` geschützt. Daran scheitert ein `tofu destroy` des ganzen Roots. Wer wirklich abbauen will, entfernt diese Ressourcen vorher per `tofu state rm` aus dem State, sie bleiben dann in AWS stehen. Den Rest baut danach `tofu destroy` ab, in umgekehrter Reihenfolge.
 - **Konten** schließt OpenTofu nie (`close_on_deletion = false`). Ein Konto zu schließen ist eine bewusste Handlung in der Konsole, mit 90 Tagen Karenz.

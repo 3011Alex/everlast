@@ -36,5 +36,6 @@ module "bootstrap" {
 }
 
 output "rollen" {
-  value = { plan = module.bootstrap.plan_role_arn, apply = module.bootstrap.apply_role_arn }
+  sensitive = true # nicht ins öffentliche CI-Log; lesen: tofu output -json
+  value     = { plan = module.bootstrap.plan_role_arn, apply = module.bootstrap.apply_role_arn }
 }

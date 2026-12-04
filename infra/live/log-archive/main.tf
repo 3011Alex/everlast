@@ -44,5 +44,6 @@ module "log_archive" {
 }
 
 output "trail" {
-  value = module.log_archive.trail
+  sensitive = true # nicht ins öffentliche CI-Log; lesen: tofu output -json
+  value     = module.log_archive.trail
 }
