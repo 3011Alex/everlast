@@ -39,9 +39,8 @@ tfplan
 *.plan
 crash.log
 crash.*.log
-# Override-Dateien (scripts/cloud-plan.sh erzeugt ci_override.tf für den Plan ohne Konto)
-override.tf
-*_override.tf
+# Werte für den Apply in CI (scripts/cloud-apply.sh)
+ci.auto.tfvars
 
 # Supabase (lokal)
 supabase/.branches/

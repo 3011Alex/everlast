@@ -24,9 +24,17 @@ plausibel aus“, aber keine Eigenlösung, die echte Konten nur simuliert.
 | Rolle | `sub` | Rechte |
 |---|---|---|
 | plan | `repo:3011Alex/everlast:pull_request` | `ReadOnlyAccess` + `kms:Decrypt` für den State; plant mit `-lock=false` |
-| apply | `repo:3011Alex/everlast:environment:prod` | `AdministratorAccess` im Management-Konto; Environment `prod` nur von `main`, mit Freigabe |
+| apply | `repo:3011Alex/everlast:environment:aws-management` | `AdministratorAccess` im Management-Konto; Environment nur von `main`, mit Freigabe |
 
-Der Apply-Job in `infra.yml` ist vorbereitet, läuft aber ohne die Repo-Variable `AWS_APPLY_ROLE_ARN` nie.
+- `aws-management` ist ein eigenes Environment und bewusst nicht `prod`. So kann kein App-Deployment die Rolle der Organisation annehmen.
+- Dass das Environment nur von `main` deployt und eine Freigabe verlangt, ist eine GitHub-Einstellung, nicht Code. Das Runbook legt es deshalb an, bevor die Rolle existiert.
+- Der Apply in `infra.yml` ist vorbereitet, läuft aber ohne die Repo-Variable `AWS_APPLY_ROLE_ARN` nie. Er besteht aus zwei Jobs mit je eigener Freigabe:
+  1. Der erste Job plant und schreibt den Plan in die Zusammenfassung.
+  2. Der zweite plant neu und wendet nur an, wenn sein Plan dem freigegebenen gleicht (Digest).
+
+**Anmeldung von Personen:** nur über Identity Center.
+- `plattform-admins` bekommen `AdministratorAccess` mit Sitzungen von einer Stunde.
+- `entwickler` bekommen `ViewOnlyAccess`, nicht `ReadOnlyAccess`. Diese Richtlinie liest auch S3-Objekte, SSM-Parameter und Secrets, etwa das DB-Passwort in prod.
 
 **State.** Für jeden Cloud-Root gilt:
 - Der State liegt in S3 mit SSE-KMS (eigener Schlüssel mit Rotation), mit Versionierung, nur über TLS und mit Locking per `use_lockfile` (kein DynamoDB).
@@ -43,5 +51,8 @@ Der Apply-Job in `infra.yml` ist vorbereitet, läuft aber ohne die Repo-Variable
 ## Konsequenzen
 
 - **Nicht geprüft** ist, was nur ein echtes Konto zeigt: Limits, Rechte zur Laufzeit, Reihenfolgen beim ersten Apply, Eigenheiten der APIs. Das Runbook [erster-apply.md](../runbooks/erster-apply.md) beschreibt die manuellen Schritte und die Reihenfolge.
-- **Geheimnisse im State:** Wo ein Provider sie verlangt, stehen sie im State. Werte, die OpenTofu nicht braucht, setzt das Runbook direkt. Den State lesen kann auch die Plan-Rolle, also jeder, der einen PR aus einem Branch dieses Repos öffnet. Bei einem Team-Repo gehörten Plan-Läufe mit State deshalb hinter eine Freigabe.
+- **Geheimnisse im State:** Wo ein Provider sie verlangt, stehen sie im State. Werte, die OpenTofu nicht braucht, setzt das Runbook direkt.
+- **Was die Plan-Rolle liest:** Mit `ReadOnlyAccess` liest sie nicht nur den State, sondern alle Objekte, Parameter und Secrets im Management-Konto. Dort liegen bewusst keine Workload-Geheimnisse.
+- **Wer an die Plan-Rolle kommt:** jeder, der einen PR aus einem Branch dieses Repos öffnet. Bei einem Team-Repo gehörten Plan-Läufe mit echtem State deshalb hinter eine Freigabe. Leserollen in Member-Konten bekämen `ViewOnlyAccess` plus gezielt den State.
+- **Logs:** Die Logs des Organisations-Trails liegen im eigenen Log-Archiv-Konto, getrennt von den Workloads. Administratoren der Organisation können sie dort trotzdem löschen. S3 Object Lock oder eine SCP auf die Security-OU wäre der nächste Schritt.
 - Member-Konten (dev, prod, log-archive) plant die Plan-Rolle des Management-Kontos nicht. Dafür bräuchte jedes Konto eine eigene Leserolle. Das ist der nächste Schritt, sobald es die Konten gibt.

@@ -1,6 +1,8 @@
 locals {
   # Ausnahmen der Regionen-SCP: Dienste, die global sind oder über us-east-1 laufen. Unverändert übernommen aus
   # https://github.com/aws-samples/service-control-policy-examples/blob/d6e8a431236018567f8983c082060e312f3461c2/Region-controls/Deny-access-to-AWS-based-on-the-requested-AWS-region.json
+  # Bewusst nicht ergänzt: die feingranularen Billing-Aktionen (billing:*, payments:*, account:* …). In Member-
+  # Konten bleiben sie verweigert – Abrechnung läuft zentral im Management-Konto, für das SCPs nicht gelten.
   globale_dienste = [
     "a4b:*",
     "acm:*",

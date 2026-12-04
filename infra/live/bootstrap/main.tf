@@ -1,5 +1,5 @@
 # Bootstrap (Management-Konto): State-Bucket und OIDC-Rollen. Nur geplant, nie angewendet – erster Apply von Hand
-# mit lokalem State, danach Umzug in den eigenen Bucket (docs/runbooks/erster-apply.md).
+# mit lokalem State und einem Identity-Center-Admin, danach Umzug in den eigenen Bucket (docs/runbooks/erster-apply.md).
 terraform {
   required_version = ">= 1.10"
 

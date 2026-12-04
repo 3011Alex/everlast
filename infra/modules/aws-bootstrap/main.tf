@@ -92,8 +92,10 @@ resource "aws_iam_openid_connect_provider" "github" {
 locals {
   # Wer die Rolle annehmen darf, legt allein der sub-Claim fest – exakt (StringEquals), nie mit Wildcards
   vertrauen = { for rolle, sub in {
-    plan  = "repo:${var.github_repo}:pull_request"     # Plan in Pull Requests
-    apply = "repo:${var.github_repo}:environment:prod" # Apply nur aus dem Environment prod (Freigabe, nur main)
+    plan = "repo:${var.github_repo}:pull_request" # Plan in Pull Requests
+    # Apply nur aus dem Environment aws-management (Freigabe, nur main). Eigener Name, damit kein App-Deployment
+    # (Environments prod o. ä.) diese Rolle annehmen kann; anlegen, bevor die Rolle existiert (Runbook)
+    apply = "repo:${var.github_repo}:environment:aws-management"
     } : rolle => jsonencode({
       Version = "2012-10-17"
       Statement = [{
@@ -137,7 +139,8 @@ resource "aws_iam_role_policy" "plan_state" {
 }
 
 # Apply: Administrator im Management-Konto (Organisation, Identity Center, Trail brauchen weitreichende Rechte).
-# Schutz liegt im Vertrauen: nur Environment prod, das nur von main deployt und eine Freigabe verlangt.
+# Schutz liegt im Vertrauen: nur Environment aws-management. Dass es nur von main deployt und eine Freigabe
+# verlangt, ist eine GitHub-Einstellung, nicht Teil dieses Codes (Runbook erster-apply.md, Schritt 1).
 resource "aws_iam_role" "apply" {
   name                 = "${var.name}-tofu-apply"
   assume_role_policy   = local.vertrauen.apply

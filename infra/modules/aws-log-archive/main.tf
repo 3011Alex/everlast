@@ -1,5 +1,7 @@
-# Log-Archiv-Konto: Ziel des Organisations-Trails (Modul aws-org). Logs liegen getrennt vom Management-Konto –
-# wer dort Rechte hat, kann sie nicht unbemerkt löschen. Bucket- und Schlüssel-Richtlinien nach dem dokumentierten
+# Log-Archiv-Konto: Ziel des Organisations-Trails (Modul aws-org). Logs liegen getrennt von den Workload-Konten:
+# Wer dort Rechte hat, kommt nicht an sie heran. Administratoren der Organisation (OrganizationAccountAccessRole,
+# Permission-Set Administrator) können sie weiterhin löschen; dagegen hülfe S3 Object Lock oder eine SCP auf die
+# Security-OU – der nächste Schritt (ADR 0008). Bucket- und Schlüssel-Richtlinien nach dem dokumentierten
 # AWS-Muster für Organisations-Trails (aws:SourceArn = ARN des Trails im Management-Konto):
 # https://docs.aws.amazon.com/awscloudtrail/latest/userguide/create-s3-bucket-policy-for-cloudtrail.html
 

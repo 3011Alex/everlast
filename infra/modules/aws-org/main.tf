@@ -103,7 +103,7 @@ resource "aws_iam_organizations_features" "root" {
 # Die Instanz wird einmalig in der Konsole aktiviert (Runbook); ARN und Identity-Store-ID kommen als Variablen –
 # eine Data Source bräuchte API-Zugriff schon beim Plan.
 resource "aws_identitystore_group" "gruppe" {
-  for_each          = { plattform-admins = "Plattform-Team: Administrator in allen Konten", entwickler = "Lesen in dev und prod" }
+  for_each          = { plattform-admins = "Plattform-Team: Administrator in allen Konten", entwickler = "Ansehen in dev und prod (ohne Daten und Geheimnisse)" }
   identity_store_id = var.identity_center.identity_store_id
   display_name      = each.key
   description       = each.value
@@ -112,7 +112,7 @@ resource "aws_identitystore_group" "gruppe" {
 resource "aws_ssoadmin_permission_set" "set" {
   for_each = {
     Administrator = "PT1H" # kurz: Admin-Sitzungen laufen nach einer Stunde ab
-    ReadOnly      = "PT8H"
+    ViewOnly      = "PT8H"
   }
   name             = each.key
   instance_arn     = var.identity_center.instance_arn
@@ -120,7 +120,8 @@ resource "aws_ssoadmin_permission_set" "set" {
 }
 
 resource "aws_ssoadmin_managed_policy_attachment" "set" {
-  for_each           = { Administrator = "AdministratorAccess", ReadOnly = "ReadOnlyAccess" }
+  # ViewOnly statt ReadOnly: ReadOnlyAccess liest auch Objekte, SSM-Parameter und Secrets (z. B. DB-Passwörter)
+  for_each           = { Administrator = "AdministratorAccess", ViewOnly = "job-function/ViewOnlyAccess" }
   instance_arn       = var.identity_center.instance_arn
   permission_set_arn = aws_ssoadmin_permission_set.set[each.key].arn
   managed_policy_arn = "arn:aws:iam::aws:policy/${each.value}"
@@ -129,7 +130,7 @@ resource "aws_ssoadmin_managed_policy_attachment" "set" {
 locals {
   zuweisungen = merge(
     { for k, _ in var.konten : "plattform-admins/${k}" => { gruppe = "plattform-admins", konto = k, set = "Administrator" } },
-    { for k in ["dev", "prod"] : "entwickler/${k}" => { gruppe = "entwickler", konto = k, set = "ReadOnly" } if contains(keys(var.konten), k) },
+    { for k in ["dev", "prod"] : "entwickler/${k}" => { gruppe = "entwickler", konto = k, set = "ViewOnly" } if contains(keys(var.konten), k) },
   )
 }
 

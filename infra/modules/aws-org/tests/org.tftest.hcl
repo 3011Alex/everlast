@@ -75,8 +75,11 @@ run "guardrails" {
   }
 
   assert {
-    condition     = alltrue([for k, z in local.zuweisungen : z.set == "ReadOnly" if z.gruppe == "entwickler"])
-    error_message = "Entwickler bekommen nur Leserechte"
+    condition = (
+      alltrue([for k, z in local.zuweisungen : z.set == "ViewOnly" if z.gruppe == "entwickler"]) &&
+      aws_ssoadmin_managed_policy_attachment.set["ViewOnly"].managed_policy_arn == "arn:aws:iam::aws:policy/job-function/ViewOnlyAccess"
+    )
+    error_message = "Entwickler sehen nur Metadaten (keine Objekte, Parameter, Secrets)"
   }
 
   assert {

@@ -7,11 +7,11 @@ output "state_kms_key_arn" {
 }
 
 output "plan_role_arn" {
-  description = "Als Repo-Variable AWS_PLAN_ROLE_ARN eintragen."
+  description = "Für einen PR-Plan gegen den echten State (in infra.yml noch nicht vorgesehen, ADR 0008)."
   value       = aws_iam_role.plan.arn
 }
 
 output "apply_role_arn" {
-  description = "Als Repo-Variable AWS_APPLY_ROLE_ARN eintragen."
+  description = "Als Repo-Variable AWS_APPLY_ROLE_ARN eintragen (aktiviert die Apply-Jobs in infra.yml)."
   value       = aws_iam_role.apply.arn
 }

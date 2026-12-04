@@ -25,16 +25,18 @@ run "oidc_vertrauen_exakt" {
   assert {
     condition = jsondecode(aws_iam_role.apply.assume_role_policy).Statement[0].Condition.StringEquals == {
       "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
-      "token.actions.githubusercontent.com:sub" = "repo:3011Alex/everlast:environment:prod"
+      "token.actions.githubusercontent.com:sub" = "repo:3011Alex/everlast:environment:aws-management"
     }
-    error_message = "Apply-Rolle: nur das Environment prod dieses Repos"
+    error_message = "Apply-Rolle: nur das Environment aws-management dieses Repos"
   }
 
-  # Keine Wildcard-Bedingung (StringLike) – sie würde z. B. jeden Branch oder jedes Repo des Owners zulassen
+  # Genau ein Statement, keine Wildcard-Bedingung (StringLike) – sie würde z. B. jeden Branch oder jedes Repo des
+  # Owners zulassen
   assert {
     condition = alltrue([for r in [aws_iam_role.plan, aws_iam_role.apply] :
-    !can(jsondecode(r.assume_role_policy).Statement[0].Condition.StringLike)])
-    error_message = "Vertrauensrichtlinien ohne StringLike"
+      length(jsondecode(r.assume_role_policy).Statement) == 1 &&
+    alltrue([for s in jsondecode(r.assume_role_policy).Statement : !can(s.Condition.StringLike)])])
+    error_message = "Vertrauensrichtlinien: ein Statement, ohne StringLike"
   }
 
   assert {
