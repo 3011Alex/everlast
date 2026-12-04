@@ -57,8 +57,9 @@ cosign verify-attestation --type cyclonedx \
 ```
 
 - **Exit 8 „nicht abrufbar“:** `release.yml` für diesen Commit noch nicht durch (oder gescheitert), oder die
-  GHCR-Pakete sind privat – neue Pakete sind es. Einmalig unter *Package settings → Change visibility* auf
-  öffentlich stellen oder `docker login ghcr.io` mit einem Token mit `read:packages`.
+  GHCR-Pakete sind privat. Die Pakete dieses Repos sind öffentlich; in einem Fork sind neue Pakete zunächst privat.
+  Dann einmalig unter *Package settings → Change visibility* auf öffentlich stellen oder `docker login ghcr.io` mit
+  einem Token mit `read:packages`.
 - **Exit 8 „nicht signiert“:** Das Image stammt nicht aus `release.yml` auf `main` oder nicht aus diesem Commit.
   Nicht übergehen – herausfinden, woher das Image kommt.
 - **Trivy-Gate rot in `release.yml`:** Eine neue Lücke mit verfügbarem Fix im Image. Basis-Image bzw. Abhängigkeit

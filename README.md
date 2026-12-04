@@ -34,7 +34,8 @@ make rollback                # zurück auf die vorherige Farbe
 make e2e                     # Release-Prozess Ende-zu-Ende nachweisen (wie in CI)
 ```
 
-Release, Rollback und Drift: [docs/runbooks](docs/runbooks).
+Release, Rollback, Drift, Incident, Secrets und Migration-Backout: [docs/runbooks](docs/runbooks).
+Massen-Ingestion messen: `scripts/last-ingest.sh 40` ([docs/scaling.md](docs/scaling.md)).
 
 Cloud-Module (AWS-Organisation, Umgebungen dev/prod mit Worker, Vercel, Supabase, Cloudflare) werden nie
 angewendet, nur geprüft ([ADR 0008](docs/adr/0008-cloud-nur-plan.md), [ADR 0010](docs/adr/0010-umgebungen-worker-edge.md)):
@@ -60,9 +61,11 @@ Wirkung mit `pruefen.sh`
 | 4 | App: Upload und Ingestion ✅, Chat mit Zitaten ✅, Löschen und Sentry ✅, UI | in Arbeit |
 | 5 | Release-Pipeline: GHCR, Trivy-Gate, SBOM, Signatur (cosign keyless), signierte Ende-zu-Ende-Strecke | ✅ |
 | 6 | Cloud-Module (nur Plan): AWS-Organisation, OIDC, State, Host-Hardening, Worker und Edge | ✅ |
-| 7 | Doku, Runbooks, ADRs | offen |
+| 7 | Doku: Architektur, Sicherheit (STRIDE), Skalierung (gemessen), Runbooks für Incident, Secrets und Migration-Backout, Demo-Ablauf | ✅ |
 
-Entscheidungen: [docs/adr](docs/adr).
+Dokumentation: [Architektur](docs/architecture.md) · [Sicherheit](docs/security.md) ·
+[Skalierung](docs/scaling.md) · [Runbooks](docs/runbooks) · [Entscheidungen (ADRs)](docs/adr) ·
+[Demo-Ablauf](docs/demo.md)
 
 ## Mit Claude Code gebaut
 

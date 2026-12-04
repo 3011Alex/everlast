@@ -1,0 +1,103 @@
+# Runbook: Geheimnisse und Rotation
+
+**Wann:** Planmäßig (siehe Spalte „Turnus“), wenn ein Geheimnis möglicherweise offengelegt wurde (Log, Screenshot,
+Commit, ausgeschiedene Person) oder wenn gitleaks bzw. GitHub Push Protection anschlägt.
+
+**Grundsatz:** Ein offengelegtes Geheimnis wird **zuerst ersetzt, dann untersucht**. Aus der Git-Historie entfernen
+reicht nie: Wer klonen konnte, hat es. Nach jeder Notfall-Rotation ein Incident anlegen ([incident.md](incident.md)).
+
+## Bestand
+
+| Geheimnis | Wo es liegt | Wer es nutzt | Turnus |
+|---|---|---|---|
+| **Lokal** | | | |
+| State-Passphrase | `infra/live/local/.runtime/state-passphrase` (0600, gitignored) | `scripts/tofu.sh` | bei Verdacht |
+| Passwort `ingest_worker` | `infra/live/local/.runtime/worker-db-passwort`; in der DB nur als SCRAM-Hash | Worker-Container | bei Verdacht |
+| Supabase-Schlüssel | Demo-Schlüssel der CLI, öffentlich bekannt | App, Function, Tests | nicht rotierbar: Ports schützen ([security.md](../security.md#lokaler-stack-was-dort-anders-ist)) |
+| Sentry-DSN (optional) | `infra/live/local/sentry.auto.tfvars.json` (gitignored) | App, Worker | bei Verdacht |
+| **Cloud (nur geplant)** | | | |
+| Passwort `ingest_worker` | SSM `SecureString` unter `/<name>/<umgebung>/worker/PGPASSWORD`, eigener KMS-Schlüssel | Worker-Instanzen | 90 Tage |
+| Supabase-DB-Passwort (`postgres`) | Im State (verschlüsselt, KMS); danach nur noch im Passwort-Manager | Migrationen (`supabase db push`) | 90 Tage |
+| Supabase Secret Key | Supabase (Edge Function bekommt ihn als Umgebung) | `register-source` (nur Einreihen) | 90 Tage |
+| Supabase Publishable Key | Vercel-Umgebung | Browser, App | kein Geheimnis, RLS schützt |
+| Vercel Bypass-Secret | Vercel-Projekt, State, CI-Secret | Gate vor `vercel promote` | 90 Tage |
+| Sentry-DSN | Vercel-Umgebung (sensitive), SSM | App, Worker | bei Verdacht |
+| Provider-Tokens (Cloudflare, Vercel, Supabase) | Nur Umgebungsvariable der Person, die applied | `tofu apply` | kurz befristet ausstellen |
+| `TFVARS_*` | GitHub-Environment `aws-management` (Secrets) | `infra.yml` Apply | bei Änderung |
+| AWS-Zugriff | **keine Schlüssel**: OIDC-Rollen für CI, Identity Center für Menschen; SCP verbietet IAM-Access-Keys | – | – |
+| KMS-Schlüssel | AWS | State, Trail, Worker-Parameter | automatisch jährlich |
+
+## Lokal
+
+**Passwort `ingest_worker`:**
+
+```bash
+rm infra/live/local/.runtime/worker-db-passwort
+bash scripts/worker-passwort.sh   # neues Passwort, in der DB nur der Hash
+make up                           # Worker-Container mit neuem Passwort ersetzen
+```
+
+Zwischen den beiden Schritten verbindet sich der laufende Worker nicht neu. Quellen bleiben in der Queue und werden
+danach verarbeitet.
+
+**State-Passphrase:** Lokal den Stack mit der alten Passphrase abbauen, dann State und Passphrase verwerfen:
+
+```bash
+make down                                   # braucht die alte Passphrase noch
+rm -f infra/live/local/terraform.tfstate* infra/live/local/.runtime/state-passphrase
+make up && make release                     # scripts/tofu.sh erzeugt eine neue Passphrase
+```
+
+Nur die Passphrase löschen reicht nicht: Der alte State bliebe liegen und ist mit `enforced = true` unter der neuen
+Passphrase unlesbar. Ist die alte Passphrase schon verloren: [drift.md](drift.md#state-passphrase-verloren). Umschlüsseln ohne Neuaufbau ginge mit
+einem `fallback`-Block, der die alte Passphrase aus einer **zweiten Variable** liest (nie als Wert in `main.tf`,
+das Repo ist öffentlich); das ist nicht eingebaut.
+
+## Cloud
+
+**Passwort `ingest_worker`** (Postgres kennt je Rolle nur ein Passwort):
+
+1. Neues Passwort erzeugen und als Datei schreiben (`openssl rand -hex 32 | tr -d '\n' > datei`).
+2. In der Datenbank setzen, nur als SCRAM-Hash wie in `scripts/worker-passwort.sh`, über die Migrations-Verbindung.
+3. `aws ssm put-parameter --overwrite --type SecureString --key-id alias/everlast-<umgebung>-worker --name <pfad>/PGPASSWORD --value file://datei`
+4. Instance Refresh mit denselben Einstellungen wie im Modul (sonst gelten die AWS-Standards: 90 % gesund, kein
+   Auto-Rollback):
+   `aws autoscaling start-instance-refresh --auto-scaling-group-name <asg> --preferences '{"MinHealthyPercentage":100,"MaxHealthyPercentage":200,"InstanceWarmup":600,"AutoRollback":true}'`.
+   Neue Instanzen lesen den Parameter beim Start. Ein geänderter Parameter allein löst keinen Refresh aus.
+5. Datei löschen.
+
+Zwischen 2 und 4 können laufende Worker keine neuen Verbindungen öffnen. Die Arbeit bleibt in der Queue, Nutzer
+sehen nur eine längere Verarbeitung. Ohne diese Lücke ginge es nur mit einer zweiten Login-Rolle, die per
+Migration angelegt wird; die Soll-Liste in `scripts/db-sicherheit.sql` müsste sie dann kennen, sonst schlägt die
+Paritätsprüfung an. Für einen Worker, dessen Arbeit ohnehin wartet, lohnt das nicht.
+
+**Supabase Secret Key:** Die Function liest den Schlüssel `default` aus `SUPABASE_SECRET_KEYS`, den die Plattform
+bereitstellt. Die neuen API-Schlüssel erlauben mehrere gleichzeitig: neuen Schlüssel anlegen, die Function auf ihn
+umstellen und deployen, mit dem Smoke-Test prüfen (Upload wird eingereiht), dann den alten löschen. Ungeprüft, weil
+es kein echtes Projekt gibt: wie die Plattform einen zweiten Schlüssel benennt. Vor dem ersten Einsatz ausprobieren.
+
+**Supabase-DB-Passwort:** Im Dashboard zurücksetzen. OpenTofu ignoriert Änderungen daran (`ignore_changes`), es
+gibt also keinen Diff. Der Wert im State bleibt der alte und ist danach wertlos. Das neue Passwort nur im
+Passwort-Manager ablegen.
+
+**Vercel Bypass-Secret:** Im Projekt unter *Deployment Protection* neu erzeugen und das CI-Secret ersetzen.
+`tofu apply -refresh-only` gleicht den State an. Bis dahin scheitert nur das Gate, nicht die laufende App.
+
+**Provider-Tokens:** Im jeweiligen Dashboard widerrufen. Nichts im Repo oder State hängt an ihnen.
+
+**Person scheidet aus:** Zuweisungen im Identity Center entfernen, GitHub-Zugang und Reviewer-Rolle im Environment
+`aws-management` entziehen, Zugänge zu Supabase, Vercel, Cloudflare und Sentry löschen. Danach alles rotieren,
+was die Person kannte: Supabase-DB-Passwort, Bypass-Secret und `TFVARS_*`, falls sie darin Werte gesehen hat.
+
+## Prüfen
+
+- Lokal: `make smoke` (Upload wird verarbeitet, also passt das Worker-Passwort).
+- Cloud: Worker-Alarm „zu wenige Worker“ bleibt aus, `aws ssm get-parameter-history` zeigt die neue Version, der
+  Smoke-Test gegen die Preview ist grün.
+- Ein offengelegtes Geheimnis: Logs auf Nutzung im Zeitraum prüfen (Supabase-Logs, CloudTrail, Vercel-Logs).
+
+## Was nicht hilft
+
+- Commit mit dem Geheimnis per Force-Push entfernen: Der Wert ist trotzdem kompromittiert. Erst rotieren; ob die
+  Historie bereinigt wird, ist danach eine eigene Entscheidung.
+- Geheimnisse als GitHub-*Variable* statt *Secret*: Variablen stehen im öffentlichen Log.
