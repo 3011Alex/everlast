@@ -163,12 +163,13 @@ input[type=file]::file-selector-button {
 .praes-karte form { margin: 0; }
 .praes-kopf { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1rem; }
 .praes-aktionen { display: flex; flex-wrap: wrap; gap: .5rem; }
+.praes-aktionen .knopf-leise { min-height: 2.75rem; }
 .praes-aktionen form, .praes-hinweis form { margin: 0; }
 .praes-hinweis { max-width: 42rem; padding: 1rem; border: 1px solid var(--linie); border-radius: var(--radius); background: var(--flaeche); display: grid; gap: .75rem; justify-items: start; }
 .praes-hinweis[role=status] { border-color: var(--arbeit-grund); background: var(--arbeit-grund); color: var(--arbeit-text); }
 .praes-fehler { border-color: var(--fehler-linie); background: #fff7f7; }
 .folienleiste { display: grid; gap: 1rem; }
-.folien-nav, .folie-aus { display: none; }
+.folien-nav { display: none; }
 .folien-nav ol, .folien-wahl ol { list-style: none; margin: 0; padding: 0; display: grid; gap: .2rem; }
 .folien-nav a, .folien-wahl a { display: flex; gap: .6rem; padding: .6rem; border-radius: var(--radius-klein); color: var(--text); text-decoration: none; font-size: .875rem; }
 .folien-nav a span { flex: none; width: 1.25rem; color: var(--text-leise); }
@@ -181,6 +182,7 @@ input[type=file]::file-selector-button {
 .folien-wahl a { min-height: 2.75rem; align-items: center; font-size: 1rem; }
 .folien { min-width: 0; display: flex; flex-direction: column; gap: .9rem; }
 .folie-block { display: grid; gap: .9rem; }
+.folie-block.folie-aus { display: none; }
 /* 16:9 als Mindestmaß: längerer Text lässt die Folie wachsen statt abzuschneiden */
 .folie { padding: 1.1rem 1.25rem; background: var(--flaeche); border: 1px solid var(--linie); border-radius: 12px; display: flex; flex-direction: column; gap: .75rem; }
 .folie h2 { font-size: 1.3rem; font-weight: 600; line-height: 1.3; }
@@ -219,7 +221,7 @@ input[type=file]::file-selector-button {
   .folienleiste { grid-template-columns: 15rem minmax(0, 1fr); align-items: start; }
   .folien-nav { display: grid; gap: .4rem; position: sticky; top: 1rem; padding: .75rem; border: 1px solid var(--linie); border-radius: var(--radius); background: var(--flaeche); }
   .folien-nav .panel-titel { padding: 0 .6rem; }
-  .folien-wahl { display: none; }
+  .folien-wahl, .praes-zurueck { display: none; }
   .folie { aspect-ratio: 16 / 9; padding: 2.5rem 3rem; gap: 1.5rem; }
   .folie h2 { font-size: 2rem; }
   .folie ul { font-size: 1.2rem; gap: .75rem; }
@@ -234,7 +236,9 @@ input[type=file]::file-selector-button {
   .kopf, .fuss, .praes-aktionen, .folien-nav, .folien-wahl, .blaettern, .praes-zurueck, .meldung { display: none !important; }
   .inhalt { max-width: none; padding: 0; }
   .folienleiste { display: block; }
-  .folie-aus { display: grid; }
+  .folie-block.folie-aus { display: grid; }
+  .folie-quellen summary { list-style: none; }
+  .folie-quellen summary::-webkit-details-marker { display: none; }
   .folie-block { break-inside: avoid; }
   .folie-block + .folie-block { break-before: page; }
   .folie { aspect-ratio: auto; min-height: 120mm; padding: 12mm 14mm; gap: 8mm; border-color: var(--linie-stark); }

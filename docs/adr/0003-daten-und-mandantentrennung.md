@@ -42,7 +42,7 @@
   Transaktion ersetzen) und bei langen Dokumenten die Sichtbarkeit verlängern.
 - Zweite Queue `praesentation` (ADR 0011): Einreihen nur per Trigger, wenn ein Nutzer per RLS eine Präsentation
   anlegt. Abschnitte bekommt der Worker dort nur über `praesentation_abschnitte`, nur für eine Präsentation in
-  Arbeit; allgemeinen Lesezugriff auf `chunks` hat er weiterhin nicht.
+  Arbeit (abgeschlossene kann er nicht wieder öffnen); allgemeinen Lesezugriff auf `chunks` hat er weiterhin nicht.
 
 **Parität heißt auch: Rechte, Rollen und Bucket.** `supabase db diff` übergeht Objekte von Extensions (pgmq),
 Grants auf Tabellen anderer Eigentümer (`auth`, `storage`), Rollen und Bucket-Einstellungen (das sind Daten).

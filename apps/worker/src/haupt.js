@@ -12,7 +12,7 @@ import pg from 'pg';
 import { PARSER_ARGS } from './kindprozess.js';
 import { fehlerMelden, sentryLeeren, sentryStarten } from '@everlast/sentry';
 import { zerlegen } from './zerlegen.js';
-import { auswaehlen, bereinigen, MAX_ABSCHNITTE, NUM_CTX, NUM_PREDICT, promptBauen, SCHEMA } from './praesentation.js';
+import { auswaehlen, bereinigen, MAX_ABSCHNITTE, NUM_CTX, NUM_PREDICT, promptBauen, SCHEMA, streamLesen } from './praesentation.js';
 
 const umgebung = (name, standard) => {
   const wert = process.env[name] ?? standard;
@@ -270,7 +270,7 @@ async function praesentieren({ msg_id: msgId, read_ct: versuche, message }) {
       body: JSON.stringify({
         model: CHAT_MODEL,
         messages: promptBauen(abschnitte),
-        stream: false,
+        stream: true,
         think: false,
         format: SCHEMA,
         options: { temperature: 0.2, num_ctx: NUM_CTX, num_predict: NUM_PREDICT },
@@ -278,9 +278,9 @@ async function praesentieren({ msg_id: msgId, read_ct: versuche, message }) {
       signal: abbruch.signal,
     });
     if (!res.ok) throw new Error(`LLM: HTTP ${res.status}`);
-    const antwort = await res.json();
-    if (antwort.done_reason === 'length') throw new Endgueltig('Antwort des Modells zu lang');
-    const ergebnis = bereinigen(antwort.message?.content ?? '', abschnitte);
+    const antwort = await streamLesen(res.body);
+    if (antwort.doneReason === 'length') throw new Endgueltig('Antwort des Modells zu lang');
+    const ergebnis = bereinigen(antwort.inhalt, abschnitte);
     if (!ergebnis) throw new Endgueltig('Das Modell hat keine brauchbare Präsentation geliefert');
     await setzen('ready', ergebnis);
     await archivieren();

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { auswaehlen, bereinigen, NUM_CTX, NUM_PREDICT, promptBauen } from './praesentation.js';
+import { auswaehlen, bereinigen, NUM_CTX, NUM_PREDICT, promptBauen, streamLesen } from './praesentation.js';
 
 const abschnitte = [
   { source_id: 'q1', titel: 'Deiche.pdf', page: 3, content: 'Deiche schützen das Land vor Sturmfluten.' },
@@ -72,5 +72,32 @@ describe('bereinigen', () => {
     const e = bereinigen(JSON.stringify({ titel: 't', folien: viele }), abschnitte);
     expect(e.folien).toHaveLength(8);
     expect(e.folien[0].punkte).toHaveLength(4);
+  });
+});
+
+describe('Kürzen nach Codepoints', () => {
+  test('ein Emoji an der Grenze bleibt ganz (kein einzelnes Surrogat, das jsonb ablehnt)', () => {
+    const lang = 'a'.repeat(239) + '😀' + 'b';
+    const e = bereinigen(JSON.stringify({ titel: 't', folien: [1, 2, 3].map((i) => ({ titel: `F${i}`, punkte: [{ text: lang, quellen: [1] }] })) }), abschnitte);
+    const text = e.folien[0].punkte[0].text;
+    expect(Array.from(text)).toHaveLength(240);
+    expect(text.endsWith('😀')).toBe(true);
+    expect(() => encodeURIComponent(text)).not.toThrow();
+  });
+});
+
+describe('streamLesen', () => {
+  const stream = (...teile) => (async function* () { for (const t of teile) yield new TextEncoder().encode(t); })();
+
+  test('setzt Zeilen über Stückgrenzen hinweg zusammen und liefert done_reason', async () => {
+    const zeilen = '{"message":{"content":"{\\"ti"},"done":false}\n{"message":{"content":"tel\\"}"},"done":false}\n'
+      + '{"message":{"content":""},"done":true,"done_reason":"stop"}';
+    const r = await streamLesen(stream(zeilen.slice(0, 7), zeilen.slice(7, 60), zeilen.slice(60)));
+    expect(r).toEqual({ inhalt: '{"titel"}', doneReason: 'stop' });
+  });
+
+  test('Fehlerzeile und abgebrochener Stream werfen', async () => {
+    await expect(streamLesen(stream('{"error":"model not found"}\n'))).rejects.toThrow('model not found');
+    await expect(streamLesen(stream('{"message":{"content":"x"},"done":false}\n'))).rejects.toThrow('unvollständig');
   });
 });

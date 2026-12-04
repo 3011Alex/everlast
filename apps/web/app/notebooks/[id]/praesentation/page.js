@@ -47,7 +47,9 @@ export default async function Praesentation({ params, searchParams }) {
       <Kopf email={user.email} titel={notebook.title} titelHref={`/notebooks/${id}`} unterseite="Präsentation" />
       <main className="inhalt praes" data-praesentation={p?.status ?? 'keine'}>
         {/* Fortschritt: solange erstellt wird, alle 5 s neu laden (die Seite hat keine Eingaben, die verloren gingen) */}
-        {laeuft && <meta httpEquiv="refresh" content="5" />}
+        {laeuft && <meta httpEquiv="refresh" content={`5;url=${basis}`} />}
+        {/* Handy: die Brotkrumen sind ausgeblendet – der Weg zurück steht oben */}
+        <p className="praes-zurueck"><a href={`/notebooks/${id}`}>‹ {notebook.title}</a></p>
         <div className="praes-kopf">
           <h1>{folien.length ? p.titel : 'Präsentation'}</h1>
           {folien.length > 0 && (
@@ -58,7 +60,7 @@ export default async function Praesentation({ params, searchParams }) {
             </div>
           )}
         </div>
-        {fehler && <p className="meldung" role="alert">{FEHLER[fehler] ?? FEHLER.fehler}</p>}
+        {fehler && <p className="meldung" role="alert">{Object.hasOwn(FEHLER, fehler) ? FEHLER[fehler] : FEHLER.fehler}</p>}
         {error && <p className="meldung" role="alert">Die Präsentation konnte nicht geladen werden.</p>}
 
         {!error && !p && (
@@ -132,7 +134,6 @@ export default async function Praesentation({ params, searchParams }) {
             </div>
           </div>
         )}
-        <p className="praes-zurueck"><a href={`/notebooks/${id}`}>‹ Zurück zum Notebook</a></p>
       </main>
     </>
   );

@@ -102,7 +102,9 @@ as $$
   )
   select source_id, title, page, content from c
   where (nr - 1) % greatest(1, ceil(anzahl::numeric / je_quelle)::integer) = 0
-  order by source_id, chunk_index
+  -- reihum: erst der erste Abschnitt jeder Quelle, dann der zweite … – das Zeichenbudget des Workers schneidet so
+  -- gleichmäßig ab statt ganze Quellen
+  order by nr, source_id
   limit least(greatest(p_max, 1), 40);
 $$;
 
@@ -113,8 +115,10 @@ grant execute on function public.praesentation_abschnitte(uuid, integer) to inge
 grant select (id, status), update (status, error, titel, folien, quellen, updated_at)
   on public.presentations to ingest_worker;
 create policy presentations_worker_select on public.presentations for select to ingest_worker using (true);
+-- Nur offene Präsentationen: Der Worker kann eine abgeschlossene nicht wieder auf processing setzen und sich so
+-- über praesentation_abschnitte Abschnitte beliebiger Notebooks holen
 create policy presentations_worker_update on public.presentations for update to ingest_worker
-  using (true) with check (status in ('processing', 'ready', 'failed'));
+  using (status in ('pending', 'processing')) with check (status in ('processing', 'ready', 'failed'));
 
 -- Queue-Zugriff wie bei „ingest“ (Migration 3): lesen, Sichtbarkeit verlängern, archivieren – nicht einreihen
 grant select, delete on pgmq.q_praesentation to ingest_worker;

@@ -13,6 +13,11 @@ export async function POST(request, { params }) {
   if (!notebook) return new Response('Unbekanntes Notebook', { status: 404 });
 
   const ziel = `/notebooks/${id}/praesentation`;
+  // Erst prüfen, dann löschen: Scheitert das Anlegen absehbar, bliebe sonst die alte Präsentation ersatzlos weg
+  const { data: laufend } = await sb.from('presentations').select('id').in('status', ['pending', 'processing']).limit(1);
+  if (laufend?.length) return weiterleiten(`${ziel}?fehler=laeuft`);
+  const { data: bereit } = await sb.from('sources').select('id').eq('notebook_id', id).eq('status', 'ready').limit(1);
+  if (!bereit?.length) return weiterleiten(`${ziel}?fehler=quellen`);
   const { error: loeschFehler } = await sb.from('presentations').delete().eq('notebook_id', id).in('status', ['ready', 'failed']);
   if (loeschFehler) return weiterleiten(`${ziel}?fehler=fehler`);
   const { error } = await sb.from('presentations').insert({ notebook_id: id });

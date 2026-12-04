@@ -80,7 +80,7 @@ const server = createServer(async (req, res) => {
         res.write(JSON.stringify({ model, message: { role: 'assistant', content: stueck }, done: false }) + '\n');
         await new Promise((r) => setTimeout(r, 20));
       }
-      return res.end(JSON.stringify({ model, message: { role: 'assistant', content: '' }, done: true }) + '\n');
+      return res.end(JSON.stringify({ model, message: { role: 'assistant', content: '' }, done: true, done_reason: 'stop' }) + '\n');
     }
     res.writeHead(404).end();
   } catch {

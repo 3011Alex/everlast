@@ -26,8 +26,12 @@ beforeAll(async () => {
     if (req.url === '/api/chat') {
       if (chatModus === 'haengt') return; // antwortet nie – der Worker muss selbst abbrechen
       const inhalt = chatModus === 'kaputt' ? 'kein JSON' : JSON.stringify(praesentation(anfrage.messages));
-      return res.writeHead(200, { 'Content-Type': 'application/json' })
-        .end(JSON.stringify({ message: { role: 'assistant', content: inhalt }, done: true, done_reason: 'stop' }));
+      // Gestreamt wie Ollama (NDJSON), in Stücken über Zeilengrenzen hinweg
+      const zeilen = [{ message: { role: 'assistant', content: inhalt }, done: false },
+        { message: { role: 'assistant', content: '' }, done: true, done_reason: 'stop' }].map((z) => JSON.stringify(z) + '\n').join('');
+      res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
+      for (let i = 0; i < zeilen.length; i += 50) res.write(zeilen.slice(i, i + 50));
+      return res.end();
     }
     res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ embeddings: anfrage.input.map(embed) }));
   }).listen(0, '127.0.0.1');

@@ -71,6 +71,31 @@ export function auswaehlen(abschnitte, max = MAX_ZEICHEN) {
   return gewaehlt;
 }
 
+// Antwort von Ollama als NDJSON-Stream einsammeln. Gestreamt, weil Node ohne Antwort-Kopfzeilen nach 300 s abbricht
+// (undici headersTimeout) – ohne Stream kämen sie erst, wenn das Modell fertig ist. → { inhalt, doneReason }
+export async function streamLesen(body) {
+  const decoder = new TextDecoder();
+  let rest = '';
+  let inhalt = '';
+  let ende = null;
+  const zeile = (z) => {
+    if (!z.trim()) return;
+    const j = JSON.parse(z);
+    if (j.error) throw new Error(`LLM: ${j.error}`);
+    inhalt += j.message?.content ?? '';
+    if (j.done) ende = j;
+  };
+  for await (const teil of body) {
+    rest += decoder.decode(teil, { stream: true });
+    const zeilen = rest.split('\n');
+    rest = zeilen.pop();
+    zeilen.forEach(zeile);
+  }
+  zeile(rest + decoder.decode());
+  if (!ende) throw new Error('LLM: Antwort unvollständig');
+  return { inhalt, doneReason: ende.done_reason };
+}
+
 export function promptBauen(abschnitte) {
   const quellen = abschnitte
     .map((a, i) => `[${i + 1}] ${entschaerfen(a.titel)}${a.page ? `, S. ${a.page}` : ''}\n${entschaerfen(a.content)}`)
@@ -83,7 +108,9 @@ export function promptBauen(abschnitte) {
   return nachrichten;
 }
 
-const text = (wert, max) => (typeof wert === 'string' ? wert.replace(/\s+/g, ' ').trim().slice(0, max) : '');
+// Nach Codepoints kürzen: slice() auf UTF-16 könnte ein Surrogat-Paar zerreißen, Postgres lehnt das in jsonb ab
+const kuerzen = (s, max) => Array.from(s).slice(0, max).join('');
+const text = (wert, max) => (typeof wert === 'string' ? kuerzen(wert.replace(/\s+/g, ' ').trim(), max) : '');
 
 // Antwort des Modells → gespeichertes Ergebnis. Ungültige Quellennummern fallen weg, Texte werden gekürzt, leere
 // Punkte und Folien verworfen. null = unbrauchbar (weniger als MIN_FOLIEN Folien).
@@ -112,7 +139,7 @@ export function bereinigen(roh, abschnitte) {
   if (folien.length < MIN_FOLIEN) return null;
   const quellen = [...benutzt].sort((x, y) => x - y).map((n) => {
     const a = abschnitte[n - 1];
-    return { n, source_id: a.source_id, page: a.page ?? null, titel: a.titel, auszug: String(a.content).slice(0, MAX_AUSZUG) };
+    return { n, source_id: a.source_id, page: a.page ?? null, titel: a.titel, auszug: kuerzen(String(a.content), MAX_AUSZUG) };
   });
   return { titel: text(daten.titel, MAX_TITEL) || folien[0].titel, folien, quellen };
 }

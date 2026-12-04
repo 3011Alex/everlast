@@ -29,6 +29,16 @@ aufraeumen() {
 trap aufraeumen EXIT
 (umask 077 && printf 'apikey: %s\nAuthorization: Bearer %s\n' "$SUPABASE_SECRET_KEY" "$SUPABASE_SECRET_KEY" >"$tmp/admin")
 
+# Lokal arbeitet meist ein Worker: Läuft gerade eine Präsentation (bis 15 min, ADR 0011), wartet die Quelle unten
+# so lange in der Queue und das Gate liefe ins Zeitlimit. Deshalb vorher warten, bis keine mehr läuft.
+for i in $(seq 1 190); do
+  laufend=$(docker exec supabase_db_everlast psql -U postgres -qAtc \
+    "select count(*) from public.presentations where status in ('pending', 'processing')" 2>/dev/null || echo 0)
+  [ "$laufend" = 0 ] && break
+  [ "$i" = 1 ] && echo "Smoke: warte, bis laufende Präsentationen fertig sind (Worker belegt, höchstens 15 min) …"
+  sleep 5
+done
+
 email="smoke-$(date +%s)-$RANDOM@test.local"
 passwort=$(openssl rand -hex 16)
 # Passwort per stdin weiterreichen, nie als Argument (sonst in der Prozessliste sichtbar)

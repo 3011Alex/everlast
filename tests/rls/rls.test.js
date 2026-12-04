@@ -289,6 +289,16 @@ describe('Präsentationen', () => {
     expect(gut).toHaveLength(1);
     expect(gut[0].data).toMatchObject({ status: 'pending', owner_id: a.id });
     expect(zwei.find((r) => r.error)?.error.code).toBe('23505');
+    // Je Nutzer höchstens eine laufende – auch in einem anderen Notebook (partieller Unique-Index auf owner_id)
+    const nb2 = await a.client.from('notebooks').insert({ title: 'A zweites' }).select().single();
+    expect(nb2.error).toBeNull();
+    const q2 = await admin.from('sources').insert({
+      notebook_id: nb2.data.id, owner_id: a.id, title: 'Quelle A2', storage_path: `${a.id}/${randomUUID()}.pdf`,
+      mime_type: 'application/pdf', size_bytes: 16, status: 'ready', content_sha256: sha,
+    });
+    expect(q2.error).toBeNull();
+    const dritte = await a.client.from('presentations').insert({ notebook_id: nb2.data.id });
+    expect(dritte.error?.code).toBe('23505');
     // A darf die laufende löschen (ein Worker bricht dann ab)
     const { data } = await a.client.from('presentations').delete().eq('notebook_id', notebookA.id).select('id');
     expect(data.map((r) => r.id)).toEqual([gut[0].data.id]);
