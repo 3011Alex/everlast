@@ -1,7 +1,9 @@
 import { fehlerMelden } from '@everlast/sentry';
 import { fremdeHerkunft, supabase, UUID, weiterleiten } from '../../../../lib/supabase.js';
 
-const SEITE = 1000; // = max_rows von PostgREST: mehr liefert eine Abfrage nie
+// Höchstens 1000 (Grenze von Storage remove und lokal max_rows von PostgREST). Liefert PostgREST weniger (anders
+// eingestelltes max_rows), stimmt die Schleife trotzdem: Sie endet erst bei einer leeren Seite.
+const SEITE = 1000;
 
 // Notebook löschen: erst alle Dateien seiner Quellen, dann das Notebook (Quellen, Chunks und Nachrichten hängen per
 // Cascade daran). Die Kaskade der Datenbank erreicht den Storage nicht – andersherum blieben Dateien zurück, die
@@ -25,15 +27,14 @@ export async function POST(request, { params }) {
 
   // Seitenweise: Dateien einer Seite löschen, dann die nächste. Storage meldet fehlende Dateien nicht als Fehler –
   // Löschen ist wiederholbar.
-  for (let ab = 0; ; ab += SEITE) {
+  for (let ab = 0; ; ) {
     const { data: quellen, error } = await sb.from('sources').select('storage_path').eq('notebook_id', id)
       .order('id').range(ab, ab + SEITE - 1);
     if (error) return fehler('quellen', error.message);
-    if (quellen.length > 0) {
-      const { error: dateiFehler } = await sb.storage.from('sources').remove(quellen.map((q) => q.storage_path));
-      if (dateiFehler) return fehler('dateien', dateiFehler.message);
-    }
-    if (quellen.length < SEITE) break;
+    if (quellen.length === 0) break;
+    const { error: dateiFehler } = await sb.storage.from('sources').remove(quellen.map((q) => q.storage_path));
+    if (dateiFehler) return fehler('dateien', dateiFehler.message);
+    ab += quellen.length;
   }
   const { error } = await sb.from('notebooks').delete().eq('id', id);
   return error ? fehler('notebook', error.message) : weiterleiten('/');

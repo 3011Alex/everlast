@@ -23,18 +23,24 @@ Löschen in der App.
 - **Keine Datensammlung:** Ab SDK v11 sammelt Sentry standardmäßig Header, Cookies, Bodies, DB-Parameter und die
   Werte lokaler Variablen im Stacktrace (dort stünden Fragen und Dateiinhalte). `dataCollection` schaltet jede
   Sammlung ausdrücklich ab; `beforeSend` entfernt als zweite Sicherung Anfrage-Details, Nutzer, Breadcrumbs und
-  Frame-Variablen. Ein Test prüft die Optionen, nicht nur den Filter. Bei SDK-Updates neue Felder von
-  `dataCollection` abgleichen (Standard „an“).
+  Frame-Variablen. Ein Test initialisiert das SDK mit diesen Optionen und prüft die vom SDK aufgelösten Werte: Ein
+  neues Feld mit Standard „an“ nach einem SDK-Update fällt dort auf.
 - **Was gemeldet wird:** unbehandelte Fehler der Web-App; Chat-Fehler außer Abbruch durch Client oder Zeitlimit;
   Fehler beim Löschen eines Notebooks; im Worker Betriebsfehler (nicht: „Datei nicht lesbar“ – das ist ein Problem
   der Datei und steht beim Nutzer) und Quellen, deren Verarbeitung mehrfach abgebrochen ist.
 - **Release und Farbe:** `release` = Git-SHA, Tag `farbe` = blue/green. Die Web-App bekommt die DSN über die
-  Farb-Umgebung – ein Wechsel geht also durch Gate 2 und lässt sich zurückrollen; der Worker über OpenTofu.
+  Farb-Umgebung – ein Wechsel kommt also erst mit einem Release (Gate 2 zeigt, dass die App damit startet; ob
+  Berichte ankommen, prüft es nicht) und lässt sich zurückrollen; der Worker bekommt sie über OpenTofu.
 - Der Worker beendet sich bei unbehandelten Promise-Ablehnungen weiterhin (Modus `strict`), Docker startet ihn neu.
+  Ausnahme des SDK: `AbortError` beendet ihn nicht mehr.
 
 ## Konsequenzen
 
 - Events enthalten pseudonyme IDs (Notebook, Quelle) und Fehlermeldungen, keine Inhalte.
+- Das SDK vergrößert die Images (beim Worker rund 25 MB, u. a. durch Build-Werkzeuge, die `@sentry/node` mitbringt) –
+  mehr Code, den Trivy prüft. Akzeptiert für ein verbreitetes, gepflegtes SDK.
+- Mit echter DSN schickt auch ein lokales `make e2e` Berichte (Gate-Negativtests); vorher
+  `sentry.auto.tfvars.json` beiseitelegen.
 - Für die Cloud: Sentry-Organisation in der EU-Region, Auftragsverarbeitungsvertrag; DSN als Vercel-Umgebungsvariable
   bzw. SSM-Parameter des Workers.
 - Bewusst offen: Edge Function `register-source` ohne Sentry (Fehler stehen in den Function-Logs); keine Source Maps

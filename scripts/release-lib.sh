@@ -42,7 +42,7 @@ app_env() {
   jq -n --arg key "$SUPABASE_PUBLISHABLE_KEY" --arg sha "$1" --argjson llm "$(llm_konfig)" --argjson s "$sentry" \
     '{SUPABASE_URL: "http://supabase_kong_everlast:8000", SUPABASE_PUBLISHABLE_KEY: $key, APP_VERSION: $sha,
       LLM_BASE_URL: $llm.llm_base_url, CHAT_MODEL: $llm.chat_model}
-     + (if $s.sentry_dsn then {SENTRY_DSN: $s.sentry_dsn} else {} end)'
+     + (if ($s.sentry_dsn // "") != "" then {SENTRY_DSN: $s.sentry_dsn} else {} end)'
 }
 
 # Plan erstellen, prüfen, anwenden. $1 = Farbe, deren Container unverändert bleiben MUSS – oder „alle“.

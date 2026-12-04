@@ -6,7 +6,7 @@ import * as Sentry from '@sentry/node';
 // Ab SDK v11 sammelt Sentry standardmäßig fast alles (Header, Bodies, DB-Parameter, lokale Variablen im
 // Stacktrace) – hier stünden Fragen, Antworten, Dateiinhalte und signierte Storage-URLs. Daten bei Sentry erreicht
 // kein Löschen eines Notebooks; deshalb wird jede Sammlung ausdrücklich abgeschaltet.
-export const DATEN_SAMMLUNG = {
+const DATEN_SAMMLUNG = {
   userInfo: false,
   cookies: false,
   httpHeaders: false,
@@ -49,6 +49,8 @@ export const sentryLeeren = () => Sentry.close(2000);
 // Zweite Sicherung vor dem Versand: Anfrage-Details, Nutzer, Breadcrumbs und Variablen in Stack-Frames entfernen
 export function bereinigen(event) {
   if (event.request) {
+    if (event.request.url) event.request.url = event.request.url.split('?')[0];
+    delete event.request.env;
     delete event.request.cookies;
     delete event.request.headers;
     delete event.request.data;

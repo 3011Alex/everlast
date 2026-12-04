@@ -15,7 +15,7 @@ const FEHLER = {
 // Vorläufige Oberfläche (Etappe 4b); Gestaltung folgt in Etappe 4d
 export default async function Notebook({ params, searchParams }) {
   const { id } = await params;
-  const { fehler } = await searchParams;
+  const { fehler, loeschen } = await searchParams;
   if (!UUID.test(id)) notFound();
   const sb = await supabase();
   const { data: { user } } = await sb.auth.getUser();
@@ -44,7 +44,7 @@ export default async function Notebook({ params, searchParams }) {
   return (
     <main>
       {/* Fortschritt der Verarbeitung: solange etwas läuft, alle 3 s neu laden */}
-      {laeuft && <meta httpEquiv="refresh" content="3" />}
+      {laeuft && !loeschen && <meta httpEquiv="refresh" content="3" />}
       <p><a href="/">← Alle Notebooks</a></p>
       <h1>{notebook.title}</h1>
       {fehler && <p role="alert">{FEHLER[fehler] ?? FEHLER.fehler}</p>}
@@ -82,9 +82,9 @@ export default async function Notebook({ params, searchParams }) {
       ))}
       {/* Der Meta-Refresh oben würde einen laufenden Chat abbrechen – deshalb erst nach der Verarbeitung */}
       {laeuft ? <p>Quellen werden verarbeitet – der Chat ist gleich verfügbar.</p> : <Chat notebookId={id} />}
-      {/* Bestätigung ohne JavaScript: Der Knopf erscheint erst nach dem Aufklappen. Nicht während der Verarbeitung –
-          der Meta-Refresh klappte das Feld alle 3 s wieder zu */}
-      {!laeuft && <details>
+      {/* Bestätigung ohne JavaScript: Der Knopf erscheint erst nach dem Aufklappen. Während der Verarbeitung klappte
+          der Meta-Refresh das Feld alle 3 s wieder zu – dort führt ein Link auf dieselbe Seite ohne Refresh */}
+      {laeuft && !loeschen ? <p><a href={`/notebooks/${id}?loeschen=1`}>Notebook löschen …</a></p> : <details open={Boolean(loeschen)}>
         <summary>Notebook löschen</summary>
         <p>Löscht das Notebook mit allen Quellen, Dateien und dem Chat-Verlauf. Das lässt sich nicht rückgängig machen.</p>
         <form method="post" action={`/notebooks/${id}/loeschen`}><button>Endgültig löschen</button></form>

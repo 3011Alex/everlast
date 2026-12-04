@@ -1,30 +1,39 @@
-import { describe, expect, test } from 'vitest';
-import { bereinigen, DATEN_SAMMLUNG, sentryOptionen } from './index.js';
+import * as Sentry from '@sentry/node';
+import { afterAll, describe, expect, test } from 'vitest';
+import { bereinigen, sentryOptionen } from './index.js';
+
+// Alle Blätter eines Objekts als [Pfad, Wert]
+const blaetter = (o, pfad = '') => Object.entries(o).flatMap(([k, v]) =>
+  v !== null && typeof v === 'object' && !Array.isArray(v) ? blaetter(v, `${pfad}${k}.`) : [[`${pfad}${k}`, v]]);
 
 describe('Sentry', () => {
-  test('Optionen: jede Datensammlung aus, Release aus APP_VERSION, keine Breadcrumbs', () => {
-    const o = sentryOptionen({ SENTRY_DSN: 'http://k@sentry.example/1', APP_VERSION: 'abc123' });
-    expect(o.dataCollection).toBe(DATEN_SAMMLUNG);
-    expect(o.release).toBe('abc123');
-    expect(o.maxBreadcrumbs).toBe(0);
-    expect(o.integrations).toEqual([]);
-    expect(sentryOptionen({}, { beenden: true }).integrations.map((i) => i.name)).toEqual(['OnUnhandledRejection']);
-    // Keine Sammlung darf an sein: true oder eine nicht leere Liste wäre ein Datenabfluss
-    const an = Object.entries(DATEN_SAMMLUNG).filter(([, v]) =>
-      v === true || (Array.isArray(v) && v.length > 0) || (typeof v === 'object' && !Array.isArray(v) && Object.values(v).includes(true)));
+  afterAll(() => Sentry.close(0));
+
+  test('SDK mit unseren Optionen: keine einzige Datensammlung an', () => {
+    // Verhalten statt Schlüsselliste: Das SDK löst seine Standardwerte selbst auf – kommt mit einem Update ein neues
+    // Feld mit Standard „an“ hinzu, fällt es hier auf
+    const gesendet = [];
+    Sentry.init({
+      ...sentryOptionen({ SENTRY_DSN: 'http://k@sentry.example/1', APP_VERSION: 'abc123' }),
+      transport: () => ({ send: async (e) => { gesendet.push(e); return {}; }, flush: async () => true }),
+    });
+    const optionen = Sentry.getClient().getDataCollectionOptions();
+    const an = blaetter(optionen).filter(([pfad, v]) =>
+      pfad !== 'frameContextLines' && v !== false && !(Array.isArray(v) && v.length === 0));
     expect(an).toEqual([]);
-    // Alle Felder von DataCollection in SDK 11.23 (@sentry/core types/datacollection.d.ts) – bei SDK-Updates
-    // abgleichen: neue Felder stehen standardmäßig auf „an“
-    expect(Object.keys(DATEN_SAMMLUNG).sort()).toEqual([
-      'cookies', 'databaseQueryData', 'genAI', 'graphQL', 'httpBodies', 'httpHeaders', 'mcp', 'queues',
-      'stackFrameVariables', 'urlQueryParams', 'userInfo',
-    ]);
+    expect(Sentry.getClient().getOptions().release).toBe('abc123');
+    expect(Sentry.getClient().getOptions().maxBreadcrumbs).toBe(0);
   });
 
-  test('bereinigen entfernt Anfrage-Details, Nutzer, Breadcrumbs und Frame-Variablen', () => {
+  test('Integrationen: strikter Abbruch bei unbehandelter Ablehnung nur auf Wunsch (Worker)', () => {
+    expect(sentryOptionen({}).integrations).toEqual([]);
+    expect(sentryOptionen({}, { beenden: true }).integrations.map((i) => i.name)).toEqual(['OnUnhandledRejection']);
+  });
+
+  test('bereinigen entfernt Anfrage-Details, Query, Nutzer, Breadcrumbs und Frame-Variablen', () => {
     const event = {
       exception: { values: [{ type: 'Error', value: 'Embeddings: HTTP 500', stacktrace: { frames: [{ function: 'f', vars: { daten: 'Dateiinhalt' } }] } }] },
-      request: { url: '/x', cookies: { a: 'b' }, headers: { authorization: 'Bearer x' }, data: 'geheim', query_string: 'token=x' },
+      request: { url: '/x?token=y', env: { REMOTE_ADDR: '1.2.3.4' }, cookies: { a: 'b' }, headers: { authorization: 'Bearer x' }, data: 'geheim', query_string: 'token=y' },
       user: { email: 'a@b.de' },
       breadcrumbs: [{ data: { url: 'http://kong:8000/storage/v1/object/sign/sources/x?token=y' } }],
     };

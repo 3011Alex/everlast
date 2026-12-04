@@ -198,8 +198,9 @@ async function verarbeiten({ msg_id: msgId, read_ct: versuche, message }) {
   } catch (e) {
     // Beim Beenden (SIGTERM) bricht der Kindprozess ab – das ist kein Fehler der Quelle; die Nachricht ist freigegeben
     if (stopp) return;
-    // Quelle während der Verarbeitung gelöscht (Chunks verweisen per Fremdschlüssel auf sie): kein Fehler
-    if (e.code === '23503') {
+    // Quelle während der Verarbeitung gelöscht (Chunk-Insert scheitert dann an RLS oder Fremdschlüssel): kein Fehler
+    const { rowCount } = await db.query('select 1 from public.sources where id = $1', [id]).catch(() => ({ rowCount: 1 }));
+    if (rowCount === 0) {
       log('quelle_geloescht', { msg_id: msgId });
       return archivieren();
     }
