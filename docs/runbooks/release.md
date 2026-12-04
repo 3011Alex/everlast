@@ -1,17 +1,20 @@
 # Runbook: Release (lokal, Blue/Green)
 
-**Wann:** Ein neuer Stand von `main` soll live gehen.
+**Wann:** Ein neuer Stand von `main` soll live gehen. Für Stände von `main` ist `QUELLE=ghcr` der vorgesehene
+Weg: Dann läuft genau das, was `release.yml` geprüft und signiert hat. Ohne `QUELLE` werden die Images lokal
+gebaut – für Entwicklung und Pull Requests.
 
 ## Ablauf
 
 ```bash
 git switch main && git pull
-make release            # = scripts/release.sh, released immer HEAD
+make release            # = scripts/release.sh, released immer HEAD (Images lokal gebaut)
+make release QUELLE=ghcr  # dieselben Schritte mit den in release.yml signierten Images aus GHCR
 ```
 
 | Schritt | Was passiert | Scheitert → |
 |---|---|---|
-| Images | `everlast-web:<sha>` und `everlast-worker:<sha>` werden gebaut, falls nicht vorhanden (ab Etappe 5: signierte Images aus GHCR, `cosign verify`) | Abbruch, nichts geändert |
+| Images | `QUELLE=lokal` (Standard): `everlast-web:<sha>` und `everlast-worker:<sha>` werden gebaut, falls nicht vorhanden. `QUELLE=ghcr`: **Gate Signatur** – Images `<sha>` aus GHCR holen, auf ihren Digest festlegen, SBOM-Attestation von `release.yml` auf `main` für genau diesen Commit prüfen (ADR 0002) | Abbruch bzw. Exit 8 (Signatur), nichts geändert |
 | Vorprüfung | Existiert der Stack schon: Plan mit dem aktuellen Stand muss leer sein (kein Drift, kein geänderter Modul-/Caddy-Code, kein abgebrochenes Release), und die Routen-Dateien (`infra/live/local/.runtime/caddy/aktiv`, `preview`) müssen dem Stand entsprechen | Exit 6, nichts geändert → [drift.md](drift.md) |
 | Migrationen | `supabase migration up`, danach Passwort der Worker-Rolle setzen (`worker-passwort.sh`) | Abbruch, App unverändert |
 | Neue Farbe | Inaktive Farbe bekommt das Image, der Worker das neue Worker-Image (er ist nicht blue/green, ADR 0005); `preview.notebook.localhost` zeigt darauf. Vorher prüft das Skript am Plan, dass die aktive Farbe, ihre Route, Caddy und das Netz unverändert bleiben | Exit 6, nichts angewendet, Stand zurückgeschrieben |
@@ -32,6 +35,39 @@ curl --connect-to ::127.0.0.1:8080 -s http://notebook.localhost/api/health   # {
 ```
 
 Im Browser (http://notebook.localhost:8080) zeigt die Fußzeile Version und Farbe.
+
+## Signierte Images (QUELLE=ghcr)
+
+`release.yml` läuft bei jedem Push auf `main`: bauen → Trivy-Gate und SBOM → signieren → Release Ende zu Ende mit
+genau diesen Images (Status unter *Actions → release*). Lokal danach:
+
+```bash
+make release QUELLE=ghcr   # Exit 8: Image fehlt oder Signatur passt nicht – nichts geändert
+```
+
+Von Hand prüfen (dasselbe wie das Gate):
+
+```bash
+cosign verify-attestation --type cyclonedx \
+  --certificate-identity https://github.com/3011Alex/everlast/.github/workflows/release.yml@refs/heads/main \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-github-workflow-sha "$(git rev-parse HEAD)" \
+  ghcr.io/3011alex/everlast-web@sha256:…   # Digest: docker image inspect -f '{{.RepoDigests}}' …
+# SBOM lesen: dieselbe Zeile | jq -r .payload | base64 -d | jq '.predicate.components | length'
+```
+
+- **Exit 8 „nicht abrufbar“:** `release.yml` für diesen Commit noch nicht durch (oder gescheitert), oder die
+  GHCR-Pakete sind privat – neue Pakete sind es. Einmalig unter *Package settings → Change visibility* auf
+  öffentlich stellen oder `docker login ghcr.io` mit einem Token mit `read:packages`.
+- **Exit 8 „nicht signiert“:** Das Image stammt nicht aus `release.yml` auf `main` oder nicht aus diesem Commit.
+  Nicht übergehen – herausfinden, woher das Image kommt.
+- **Trivy-Gate rot in `release.yml`:** Eine neue Lücke mit verfügbarem Fix im Image. Basis-Image bzw. Abhängigkeit
+  aktualisieren (neuer PR). Nur wenn die Lücke nachweislich nicht ausnutzbar ist: Eintrag mit Begründung und
+  Ablaufdatum in `.trivyignore`.
+- Ältere Commits ohne `release.yml`-Lauf lassen sich nur lokal gebaut releasen (`QUELLE=lokal`). Dasselbe gilt,
+  wenn `release.yml` für einen Commit gescheitert ist – dann gibt es für ihn keine signierten Images.
+- `make rollback` prüft keine Signatur: Es schaltet auf die Farbe zurück, die schon durch ein Release (mit dessen
+  Gates) kam. Wurde sie lokal gebaut released, läuft nach dem Rollback ein unsigniertes Image.
 
 ## Migrationen: Expand/Contract
 

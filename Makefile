@@ -3,6 +3,8 @@ SHELL := /usr/bin/env bash
 
 # Dienste der lokalen Supabase, die das Projekt nicht braucht (weniger Ressourcen, weniger Angriffsfläche)
 SUPABASE_EXCLUDE := realtime,imgproxy,logflare,vector,supavisor
+# Herkunft der Images für release/up/e2e: lokal bauen oder die von release.yml signierten aus GHCR (Gate Signatur)
+export QUELLE ?= lokal
 
 .PHONY: help doctor scan db-up db-down db-reset test-db test-ingest lint-migrations up down fake-llm release rollback smoke e2e
 
@@ -48,7 +50,7 @@ down: ## Lokalen Stack samt Release-Stand entfernen (Supabase läuft weiter: mak
 	bash scripts/tofu.sh destroy -input=false -auto-approve
 	rm -f infra/live/local/release.auto.tfvars.json
 
-release: ## Blue/Green-Release von HEAD (Gates: Health, Smoke; danach Umschalten)
+release: ## Blue/Green-Release von HEAD (Gates: Health, Smoke; danach Umschalten). QUELLE=ghcr: signierte Images
 	bash scripts/release.sh
 
 rollback: ## Zurück auf die vorherige Farbe
