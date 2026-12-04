@@ -43,6 +43,11 @@ bash scripts/cloud-plan.sh management   # Plan ohne Konto: Dummy-Zugangsdaten, l
 tofu -chdir=infra/modules/aws-org test  # Sicherheitsinvarianten mit mock_provider
 ```
 
+Für die Worker-Hosts gibt es `infra/hardening/harden.sh` (SSH aus oder nur mit Schlüssel, ufw, auditd, sudo ohne
+Freibrief; Einbindung per cloud-init mit dem Worker-Modul). CI wendet es auf frischen Ubuntu-Runnern an und prüft die
+Wirkung mit `pruefen.sh`
+([ADR 0009](docs/adr/0009-host-hardening.md)). Lokal nur auf einer Wegwerf-VM ausführen, nie auf dem eigenen Rechner.
+
 ## Roadmap
 
 | Etappe | Inhalt | Stand |
@@ -52,7 +57,7 @@ tofu -chdir=infra/modules/aws-org test  # Sicherheitsinvarianten mit mock_provid
 | 3 | Lokaler Stack mit OpenTofu, Blue/Green, Release-Gates | ✅ |
 | 4 | App: Upload und Ingestion ✅, Chat mit Zitaten ✅, Löschen und Sentry ✅, UI | in Arbeit |
 | 5 | Release-Pipeline: GHCR, Trivy-Gate, SBOM, Signatur (cosign keyless), signierte Ende-zu-Ende-Strecke | ✅ |
-| 6 | Cloud-Module (nur Plan): AWS-Organisation, OIDC, State ✅, Host-Hardening, Worker und Edge | in Arbeit |
+| 6 | Cloud-Module (nur Plan): AWS-Organisation, OIDC, State ✅, Host-Hardening ✅, Worker und Edge | in Arbeit |
 | 7 | Doku, Runbooks, ADRs | offen |
 
 Entscheidungen: [docs/adr](docs/adr).

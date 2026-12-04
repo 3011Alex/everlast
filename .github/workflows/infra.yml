@@ -75,6 +75,102 @@ jobs:
             } >>"$GITHUB_STEP_SUMMARY"
           done
 
+  # Härtung der Worker-Hosts (infra/hardening, per cloud-init im Modul aws-worker, Etappe 6c) auf frischem Ubuntu 24.04:
+  # anwenden, an wirksamen Werten prüfen, Drift beheben, zweiter Lauf ändert nichts. Je Modus ein eigener Runner.
+  hardening:
+    name: Hardening (${{ matrix.modus }})
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - modus: ohne SSH, nur SSM
+            ssh: "0"
+          - modus: SSH nur mit Schlüssel
+            ssh: "1"
+    env:
+      SSH_ERLAUBT: ${{ matrix.ssh }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # ssm-user wie vom SSM-Agent, ubuntu wie von cloud-init angelegt: sudo-Freibrief, Passwort, Gruppen sudo und lxd
+      - name: Ausgangslage wie auf EC2 (ssm-user, ubuntu)
+        run: |
+          sudo useradd -m -s /bin/bash ssm-user
+          echo 'ssm-user ALL=(ALL) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/ssm-agent-users >/dev/null
+          sudo groupadd -f lxd
+          id ubuntu >/dev/null 2>&1 || sudo useradd -m -s /bin/bash ubuntu
+          sudo usermod -aG sudo,lxd ubuntu
+          echo "ubuntu:$(openssl rand -hex 16)" | sudo chpasswd
+          echo 'ubuntu ALL=(ALL) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/90-cloud-init-users >/dev/null
+          sudo chmod 440 /etc/sudoers.d/ssm-agent-users /etc/sudoers.d/90-cloud-init-users
+
+      - name: Härten und prüfen
+        run: |
+          sudo --preserve-env=SSH_ERLAUBT infra/hardening/harden.sh
+          sudo --preserve-env=SSH_ERLAUBT infra/hardening/pruefen.sh
+
+      - name: SSH-Anmeldung – Schlüssel ja; Passwort und root nein
+        if: matrix.ssh == '1'
+        run: |
+          install -d -m 700 ~/.ssh
+          ssh-keygen -q -t ed25519 -N '' -f ~/.ssh/pruefung
+          cat ~/.ssh/pruefung.pub >>~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys
+          sudo install -d -m 700 /root/.ssh && sudo cp ~/.ssh/pruefung.pub /root/.ssh/authorized_keys
+          opts=(-o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=10)
+          ssh "${opts[@]}" -i ~/.ssh/pruefung "$USER@127.0.0.1" true
+          echo "ok    Anmeldung mit Schlüssel"
+          if ssh "${opts[@]}" -i ~/.ssh/pruefung root@127.0.0.1 true; then echo "FEHLER: root angemeldet" >&2; exit 1; fi
+          echo "ok    root abgewiesen"
+          antwort=$(ssh "${opts[@]}" -o PubkeyAuthentication=no "$USER@127.0.0.1" true 2>&1 || true)
+          grep -q "Permission denied (publickey)" <<<"$antwort" || { echo "FEHLER: $antwort" >&2; exit 1; }
+          echo "ok    nur publickey angeboten"
+
+      - name: Drift wird erkannt und behoben (Kernel-Werte, Audit-Regeln, Firewall, sudo-Freibrief, neues Interface)
+        run: |
+          sudo sysctl -qw kernel.dmesg_restrict=0 net.ipv4.conf.all.send_redirects=1
+          sudo auditctl -D >/dev/null
+          sudo ufw --force disable >/dev/null
+          echo 'ssm-user ALL=(ALL) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/ssm-agent-users >/dev/null
+          # Jede Drift-Art einzeln erkannt, nicht nur irgendein Fehler
+          ausgabe=$(sudo --preserve-env=SSH_ERLAUBT infra/hardening/pruefen.sh 2>&1 || true)
+          for m in "FEHLT sysctl: kernel.dmesg_restrict" "FEHLT sysctl: net.ipv4.conf.*.send_redirects" \
+            "FEHLT audit: Regeln identitaet" "FEHLT ufw aktiv" "FEHLT sudo: ssm-user"; do
+            grep -qF "$m" <<<"$ausgabe" || { echo "FEHLER: Drift nicht erkannt: $m" >&2; exit 1; }
+          done
+          echo "ok    Drift erkannt (Kernel, Audit, Firewall, sudo)"
+          sudo --preserve-env=SSH_ERLAUBT infra/hardening/harden.sh
+          # Neues Interface (wie ein veth von Docker) erbt die Werte aus „default“
+          sudo ip link add everlast0 type dummy
+          # Wie beim Boot: ufw setzt seine sysctl-Werte neu, apport startet
+          sudo ufw reload >/dev/null
+          dpkg -s apport >/dev/null 2>&1 && echo "apport installiert – Start wird nachgestellt"
+          sudo systemctl restart apport 2>/dev/null || true
+          sudo --preserve-env=SSH_ERLAUBT infra/hardening/pruefen.sh
+          sudo ip link del everlast0
+
+      - name: Zweiter Lauf ändert nichts (idempotent)
+        run: |
+          zustand() {
+            sudo find /etc/ssh/sshd_config.d /etc/sysctl.d /etc/sudoers.d /etc/audit/rules.d /etc/apt/apt.conf.d \
+              /etc/fail2ban/jail.d -type f -exec stat -c '%n %a %Y' {} + 2>/dev/null | sort
+            sudo ufw status verbose
+            sudo auditctl -l
+            systemctl show -p ActiveEnterTimestamp auditd ssh.socket fail2ban
+          }
+          vorher=$(zustand)
+          ausgabe=$(sudo --preserve-env=SSH_ERLAUBT infra/hardening/harden.sh)
+          echo "$ausgabe"
+          grep -q "geändert: 0$" <<<"$ausgabe" || { echo "FEHLER: zweiter Lauf hat geändert" >&2; exit 1; }
+          diff <(echo "$vorher") <(zustand)
+          echo "ok    Dateien, Firewall, Audit-Regeln und Dienste unverändert"
+
   # Vorbereitet, nie aktiv: Ohne Repo-Variable AWS_APPLY_ROLE_ARN werden beide Jobs übersprungen. Environment
   # aws-management (Pflicht-Reviewer, nur main – im Runbook vor dem ersten Apply angelegt): Jeder Job braucht eine
   # eigene Freigabe. Wer den Apply freigibt, hat den Plan in der Zusammenfassung von apply-plan gesehen; apply plant
