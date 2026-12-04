@@ -21,7 +21,7 @@ export async function GET(request, { params }) {
   const { data: { session } } = await sb.auth.getSession();
   const pfad = quelle.storage_path.split('/').map(encodeURIComponent).join('/');
   // Zeitlimit nur bis zu den Kopfzeilen: Das Durchreichen dauert so lange, wie der Browser liest (langsames Netz).
-  // Bricht der Browser ab, endet auch der Abruf beim Storage.
+  // Bricht der Browser ab, endet auch der Abruf beim Storage (auch wenn Storage mitten im Body hängen bleibt).
   const abbruch = new AbortController();
   request.signal?.addEventListener('abort', () => abbruch.abort());
   const zeit = setTimeout(() => abbruch.abort(), 60_000);

@@ -63,7 +63,7 @@ export default async function Notebook({ params, searchParams }) {
         : (
           <div key={n.id} className="blase antwort" data-rolle={n.role}>
             <p>{n.content}</p>
-            {n.citations.some(zitatGueltig) && (
+            {Array.isArray(n.citations) && n.citations.some(zitatGueltig) && (
               <ol className="zitate" data-zitate>
                 {n.citations.filter(zitatGueltig).map((z) => (
                   <li key={z.n}><Zitat z={z} /></li>
