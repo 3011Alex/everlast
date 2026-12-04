@@ -135,7 +135,7 @@ provider "registry.opentofu.org/supabase/supabase" {
 
 provider "registry.opentofu.org/vercel/vercel" {
   version     = "5.27.1"
-  constraints = "~> 3.17"
+  constraints = "~> 5.27"
   hashes = [
     "h1:/iaWG0p2erS2BTzd+uDxNCjKbu8+ownhLTWaWWw1TpE=",
     "h1:0XzSsEH4JSvJx8hJtav2YFNo6A/Hz2kl8jBOfHI/3fY=",
@@ -162,6 +162,7 @@ provider "registry.opentofu.org/vercel/vercel" {
     "zh:c6e3649d02f40cf5005d85e71607b62b16e0a39fb8be9ed956c88a1f4c98f60e",
     "zh:d19b6d69f378b59e934be8b8a1b09d155ec907d305ce103e9f5885aeb50c53e1",
     "zh:de45d81f73aa212a2483307ef1e8593585137ca610de52ea60952277d6914f9b",
+    "zh:f26e0763dbe6a6b2195c94b44696f2110f7f55433dc142839be16b9697fa5597",
     "zh:fef86caa7cbc2e88eeb86908a6f1ed6ed9a65920386198905c269d3de1ece328",
   ]
 }

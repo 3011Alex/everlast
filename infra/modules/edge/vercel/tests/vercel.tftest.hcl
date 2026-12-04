@@ -34,15 +34,20 @@ run "projekt" {
     error_message = "Variablen der App vollständig"
   }
 
-  assert {
-    condition     = vercel_project.app.protection_bypass_for_automation
-    error_message = "Gate erreicht das geschützte Deployment"
-  }
-
   # Ohne Publishable Key und DSN keine leeren Variablen
   assert {
     condition     = !anytrue([for v in vercel_project_environment_variables.app.variables : contains(["SUPABASE_PUBLISHABLE_KEY", "SENTRY_DSN"], v.key)])
     error_message = "Optionale Variablen nur, wenn gesetzt"
+  }
+}
+
+# Apply gegen den Mock: erst dann sind die IDs bekannt
+run "gate_bypass" {
+  command = apply
+
+  assert {
+    condition     = vercel_project_protection_bypass.gate.project_id == vercel_project.app.id
+    error_message = "Gate erreicht das geschützte Deployment dieses Projekts"
   }
 }
 

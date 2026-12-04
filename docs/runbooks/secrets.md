@@ -80,8 +80,9 @@ es kein echtes Projekt gibt: wie die Plattform einen zweiten Schlüssel benennt.
 gibt also keinen Diff. Der Wert im State bleibt der alte und ist danach wertlos. Das neue Passwort nur im
 Passwort-Manager ablegen.
 
-**Vercel Bypass-Secret:** Im Projekt unter *Deployment Protection* neu erzeugen und das CI-Secret ersetzen.
-`tofu apply -refresh-only` gleicht den State an. Bis dahin scheitert nur das Gate, nicht die laufende App.
+**Vercel Bypass-Secret:** `tofu apply -replace=<pfad>.vercel_project_protection_bypass.gate` (Pfad per
+`tofu state list | grep protection_bypass`) erzeugt ein neues Secret, das alte verfällt. Danach das CI-Secret
+ersetzen. Bis dahin scheitert nur das Gate, nicht die laufende App.
 
 **Provider-Tokens:** Im jeweiligen Dashboard widerrufen. Nichts im Repo oder State hängt an ihnen.
 
