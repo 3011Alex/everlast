@@ -28,8 +28,8 @@
   Prüfsumme verlässt eine Quelle `pending` nicht, per CHECK). Die Edge Function ruft das erst auf, nachdem sie als Nutzer
   die Quelle angelegt und die Datei geprüft hat (Magic Bytes); die Funktion speichert dabei die Prüfsumme. Ein
   Nutzer kann sie nicht vorab selbst setzen (im Review gefunden, jetzt per Test abgedeckt).
-- Der Worker nutzt die Rolle `ingest_worker` (`NOLOGIN` in der Migration; Login-Passwort setzt die lokale
-  Infrastruktur): Queue lesen, verlängern, archivieren; Status setzen; Chunks schreiben – keine Notebooks, keine
+- Der Worker nutzt die Rolle `ingest_worker` (`NOLOGIN` in der Migration; Login und Passwort setzt
+  `scripts/worker-passwort.sh` lokal, nur als SCRAM-Hash – das DDL-Log der lokalen Postgres sähe sonst Klartext): Queue lesen, verlängern, archivieren; Status setzen; Chunks schreiben – keine Notebooks, keine
   Nachrichten, keine Titel, Pfade oder Chunk-Inhalte lesen, kein RLS-Bypass, kein Supabase-Schlüssel. Die Datei
   holt er über eine signierte URL.
 - pgmq-Funktionen laufen als Aufrufer. Der Worker bekommt nur `read`, `set_vt`, `archive` und die beiden internen
@@ -56,16 +56,22 @@ liefert bei vielen Mandanten pro Nutzer zu wenige Treffer. Gesucht wird innerhal
 (btree auf `notebook_id`), das bleibt bei einigen tausend Chunks schnell. Nächster Schritt bei Bedarf: HNSW mit
 iterativem Scan (pgvector ≥ 0.8) oder Partitionierung.
 
-## Bewusst offen (Etappe 4)
+## Umgesetzt in Etappe 4b (ADR 0005)
 
 - **Datei nach der Prüfung getauscht:** Ein Nutzer kann die Datei nicht überschreiben, aber löschen und neu
   hochladen. Der Worker vergleicht deshalb die heruntergeladene Datei mit `content_sha256` und setzt bei Abweichung
   `failed`.
-- **Verwaiste Storage-Objekte (DSGVO):** Das Löschen einer Quelle entfernt die Zeile, nicht die Datei. Die App löscht
-  erst das Objekt, dann die Zeile; ein Aufräumjob (Edge Function per `pg_cron`) entfernt Objekte ohne Quelle.
 - **SSRF über die URL in der Nachricht:** Der Worker ruft nur signierte URLs des eigenen Storage-Hosts ab.
-- **Wiederholung nach Ablauf der signierten URL:** Ein Retry (Edge Function, `service_role`) setzt die Quelle auf
-  `pending` und die Prüfsumme auf `null` zurück und reiht sie mit frischer URL neu ein.
+- **Wiederholung nach Ablauf der signierten URL:** Ein Retry prüft in der Edge Function als Nutzer, dass die Datei
+  noch die geprüfte ist; `requeue_source` (nur `service_role`, nur für `failed`) setzt die Quelle auf `pending` und
+  reiht sie mit frischer URL neu ein. Die Prüfsumme bleibt, der Worker vergleicht weiter gegen sie.
+- **Quelle löschen:** Die App löscht erst die Datei, dann die Zeile (Smoke-Test prüft: keine Reste im Storage).
+
+## Bewusst offen
+
+- **Verwaiste Storage-Objekte (DSGVO):** Wird ein Notebook oder Nutzer gelöscht, entfernt die Kaskade die Zeilen,
+  nicht die Dateien. Geplant: Notebook-Löschen in der App räumt erst die Dateien ab (Etappe 4d), ein Aufräumjob
+  (Edge Function per `pg_cron`) entfernt Objekte ohne Quelle.
 - Der Worker kann Statusübergänge wie `ready → processing` setzen (Neuverarbeitung); nur der Rücksprung auf
   `pending` ist ihm verwehrt.
 - Akzeptiert: Nutzer können in ihrem eigenen Notebook Nachrichten mit Rolle `assistant` schreiben (betrifft nur
@@ -74,7 +80,7 @@ iterativem Scan (pgvector ≥ 0.8) oder Partitionierung.
 
 ## Nachweis
 
-- `make test-db`: 38 pgTAP-Tests (Invarianten und kompletter Worker-Ablauf als `ingest_worker`), 25 Zugriffstests
+- `make test-db`: 44 pgTAP-Tests (Invarianten und kompletter Worker-Ablauf als `ingest_worker`), 25 Zugriffstests
   mit echten Nutzer-Tokens (anon, A, B; inkl. Schreibversuchen über Mandantengrenzen, Pfad-Traversal, Storage),
   Migrations-Parität mit Selbsttest (Spalte, Grant, pgmq-Recht, öffentlicher Bucket, BYPASSRLS, Rollenmitgliedschaft
   und Storage-Recht am Repo vorbei werden erkannt).

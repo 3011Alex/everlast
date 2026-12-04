@@ -467,6 +467,14 @@
     // },
   },
 
+  "functions": {
+    // Die Function prüft den Nutzer selbst (auth.getUser mit seinem Token). Die Plattform-Prüfung verify_jwt kennt
+    // nur die alten JWT-Schlüssel und ist mit den neuen Publishable/Secret Keys nicht verlässlich.
+    "register-source": {
+      "verify_jwt": false
+    }
+  },
+
   "analytics": {
     // Aus: braucht unter WSL/Windows sonst den Docker-Daemon ungeschützt auf tcp://2375
     "enabled": false,

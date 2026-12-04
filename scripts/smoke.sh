@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Smoke-Test über Caddy gegen eine laufende Farbe: Anmelden → Notebook anlegen → wiederfinden → Abmelden.
-# Prüft damit Routing, Session-Cookies hinter dem Proxy, Supabase-Anbindung und RLS mit echtem Nutzer-Token.
+# Smoke-Test über Caddy gegen eine laufende Farbe: Anmelden → Notebook anlegen → wiederfinden → Session-Refresh →
+# Quelle hochladen → vom Worker verarbeitet → löschen (keine Datei-Reste) → Abmelden.
+# Prüft damit Routing, Session-Cookies hinter dem Proxy, Supabase-Anbindung, RLS mit echtem Nutzer-Token und den
+# Ingest Ende zu Ende (Edge Function, Queue, Worker, Embedding-Modell).
 #   scripts/smoke.sh http://preview.notebook.localhost
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -13,7 +15,15 @@ eval "$(bash scripts/supabase-env.sh)"
 tmp=$(mktemp -d)
 nutzer_id=""
 aufraeumen() {
-  [ -n "$nutzer_id" ] && { curl -fsS -o /dev/null -X DELETE -H @"$tmp/admin" "$SUPABASE_URL/auth/v1/admin/users/$nutzer_id" || true; }
+  if [ -n "$nutzer_id" ]; then
+    # Erst die Dateien (z. B. wenn der Test nach dem Upload scheitert): Das Löschen des Nutzers erfasst den Storage nicht
+    local dateien
+    dateien=$(curl -fsS -H @"$tmp/admin" -H 'Content-Type: application/json' -d "{\"prefix\": \"$nutzer_id/\"}" \
+      "$SUPABASE_URL/storage/v1/object/list/sources" | jq -c --arg p "$nutzer_id/" '[.[].name | $p + .]' || echo '[]')
+    [ "$dateien" = '[]' ] || curl -fsS -o /dev/null -X DELETE -H @"$tmp/admin" -H 'Content-Type: application/json' \
+      -d "{\"prefixes\": $dateien}" "$SUPABASE_URL/storage/v1/object/sources" || true
+    curl -fsS -o /dev/null -X DELETE -H @"$tmp/admin" "$SUPABASE_URL/auth/v1/admin/users/$nutzer_id" || true
+  fi
   rm -rf "$tmp"
 }
 trap aufraeumen EXIT
@@ -47,6 +57,24 @@ grep -q "$email" "$tmp/body" || fehler "Smoke: angemeldeter Nutzer nicht auf der
 node scripts/session-ablaufen.mjs ablaufen "$tmp/jar"
 erwarte "$(anfrage "$basis/")" "200 " "Startseite mit abgelaufener Session"
 node scripts/session-ablaufen.mjs pruefen "$tmp/jar" || fehler "Smoke: abgelaufene Session wurde nicht erneuert (Cookie unverändert)"
+
+# Ingest Ende zu Ende: hochladen (Edge Function prüft und reiht ein) → Worker verarbeitet → bereit → löschen
+notebook_id=$(grep -o "href=\"/notebooks/[0-9a-f-]*\">$titel<" "$tmp/body" | grep -o '[0-9a-f-]\{36\}')
+printf 'Smoke-Quelle %s: Der Leuchtturm von Westerhever steht seit 1908 auf einer Warft.\n' "$RANDOM" >"$tmp/quelle.txt"
+erwarte "$(anfrage -F "datei=@$tmp/quelle.txt;type=text/plain" "$basis/notebooks/$notebook_id/quellen")" \
+  "303 $basis/notebooks/$notebook_id" "Quelle hochladen"
+for _ in $(seq 1 60); do
+  anfrage "$basis/notebooks/$notebook_id" >/dev/null
+  grep -q 'data-status="\(ready\|failed\)"' "$tmp/body" && break
+  sleep 1
+done
+grep -q 'data-status="ready"' "$tmp/body" \
+  || fehler "Smoke: Quelle nicht verarbeitet ($(grep -o 'data-status="[a-z]*"[^<]*' "$tmp/body" || echo 'keine Quelle'))"
+quelle_id=$(grep -o 'action="/quellen/[0-9a-f-]*/loeschen"' "$tmp/body" | grep -o '[0-9a-f-]\{36\}')
+erwarte "$(anfrage -X POST "$basis/quellen/$quelle_id/loeschen")" "303 $basis/notebooks/$notebook_id" "Quelle löschen"
+objekte=$(curl -fsS -H @"$tmp/admin" -H 'Content-Type: application/json' -d "{\"prefix\": \"$nutzer_id/\"}" \
+  "$SUPABASE_URL/storage/v1/object/list/sources" | jq length)
+[ "$objekte" = 0 ] || fehler "Smoke: Datei nach dem Löschen der Quelle noch im Storage"
 erwarte "$(anfrage -X POST "$basis/auth/logout")" "303 $basis/login" "Abmelden"
 erwarte "$(anfrage "$basis/")" "307 $basis/login" "nach Abmeldung wieder auf /login"
 echo "ok – Smoke-Test gegen $basis bestanden"

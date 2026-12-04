@@ -1,0 +1,6 @@
+{
+  "name": "@everlast/fake-ollama",
+  "private": true,
+  "type": "module",
+  "description": "Test-Double mit Ollama-API für CI und e2e (keine Abhängigkeiten)"
+}

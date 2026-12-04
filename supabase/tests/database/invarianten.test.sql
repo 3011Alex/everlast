@@ -1,7 +1,7 @@
 -- Datenbank-Invarianten und der Ablauf des Ingest-Workers.
 -- Die Zugriffstests für Nutzer laufen mit echten Tokens in tests/rls.
 begin;
-select plan(38);
+select plan(44);
 
 -- ── Invarianten, die auch für künftige Objekte gelten ─────────────────────────────────────────
 select is_empty(
@@ -52,7 +52,9 @@ select ok(not has_column_privilege('authenticated', 'public.sources', 'content_s
 select ok((select not public from storage.buckets where id = 'sources'), 'Bucket sources ist privat');
 
 -- ── Rolle des Workers ──────────────────────────────────────────────────────────────────────────
-select ok(not (select rolcanlogin from pg_roles where rolname = 'ingest_worker'), 'ingest_worker ohne Login angelegt');
+-- Login (Passwort) setzt erst scripts/worker-passwort.sh lokal – hier nur, was in jedem Fall gelten muss
+select ok((select not (rolsuper or rolcreaterole or rolcreatedb) from pg_roles where rolname = 'ingest_worker'),
+  'ingest_worker ohne Superuser-, Rollen- und DB-Rechte');
 select ok(not (select rolbypassrls from pg_roles where rolname = 'ingest_worker'), 'ingest_worker umgeht RLS nicht');
 
 -- Testdaten (als postgres, Tabelleneigentümer); Queue leeren, damit der Test nur die eigene Nachricht sieht
@@ -141,6 +143,25 @@ select throws_ok($$ select pgmq.purge_queue('ingest') $$, '42501', null, 'Worker
 select throws_ok('select count(*) from public.notebooks', '42501', null, 'Worker liest keine Notebooks');
 select throws_ok('select count(*) from public.messages', '42501', null, 'Worker liest keine Nachrichten');
 reset role;
+
+-- ── Retry (requeue_source): nur service_role, nur fehlgeschlagene Quellen, Prüfsumme bleibt ───────
+select ok(not has_function_privilege('authenticated', 'public.requeue_source(uuid,text)', 'execute'),
+  'authenticated darf nicht neu einreihen');
+select ok(has_function_privilege('service_role', 'public.requeue_source(uuid,text)', 'execute'),
+  'service_role darf neu einreihen');
+select throws_ok(
+  $$ select public.requeue_source('20000000-0000-0000-0000-000000000001', 'http://neu') $$,
+  'P0001', null, 'Nicht fehlgeschlagene Quelle wird nicht neu eingereiht'
+);
+update public.sources set status = 'failed', error = 'Test' where id = '20000000-0000-0000-0000-000000000001';
+select lives_ok($$ select public.requeue_source('20000000-0000-0000-0000-000000000001', 'http://neu') $$,
+  'Fehlgeschlagene Quelle wird neu eingereiht');
+select is(
+  (select (status, error, content_sha256)::text from public.sources where id = '20000000-0000-0000-0000-000000000001'),
+  (select ('pending', null::text, repeat('a', 64))::text),
+  'Retry setzt pending, löscht den Fehler und behält die Prüfsumme'
+);
+select is((select message->>'url' from pgmq.q_ingest), 'http://neu', 'Retry reiht genau eine neue Nachricht ein');
 
 select * from finish();
 rollback;

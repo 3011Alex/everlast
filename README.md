@@ -25,7 +25,9 @@ pnpm install
 make doctor                  # prüft Voraussetzungen
 make scan                    # dieselben Sicherheits-Scans wie in CI
 make db-up && make test-db   # lokale Supabase, RLS-Tests, Migrations-Parität
-make up                      # App blau/grün hinter Caddy → http://notebook.localhost:8080
+make test-ingest             # Edge Function und Worker gegen die lokale Supabase
+make fake-llm                # Test-Double statt Sprachmodell (bis Etappe 4c den Ollama-Container bringt)
+make up                      # App blau/grün und Ingest-Worker → http://notebook.localhost:8080
 make release                 # Blue/Green-Release von HEAD (Health- und Smoke-Gate, dann Umschalten)
 make rollback                # zurück auf die vorherige Farbe
 make e2e                     # Release-Prozess Ende-zu-Ende nachweisen (wie in CI)
@@ -40,7 +42,7 @@ Release, Rollback und Drift: [docs/runbooks](docs/runbooks).
 | 1 | Repo-Grundlagen, Security-Scans (Gitleaks, Trivy, zizmor), Dependabot | ✅ |
 | 2 | Datenbank, RLS, Token-Tests, Migrations-Parität | ✅ |
 | 3 | Lokaler Stack mit OpenTofu, Blue/Green, Release-Gates | ✅ |
-| 4 | App: Upload, Ingestion, Chat mit Zitaten | offen |
+| 4 | App: Upload und Ingestion ✅, Chat mit Zitaten, UI | in Arbeit |
 | 5 | Release-Pipeline: SBOM, Signatur, GHCR | offen |
 | 6 | Cloud-Module (nur Plan), Host-Hardening | offen |
 | 7 | Doku, Runbooks, ADRs | offen |

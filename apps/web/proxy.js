@@ -29,6 +29,7 @@ export async function proxy(request) {
 }
 
 export const config = {
-  // Nicht für statische Dateien und den Health-Check (kein Nutzerkontext, wird sekündlich abgefragt)
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|api/health).*)'],
+  // Nicht für statische Dateien und den Health-Check (kein Nutzerkontext, wird sekündlich abgefragt) und nicht
+  // für den Upload: Next puffert Bodys für den Proxy nur bis 10 MB und kürzt größere stillschweigend
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|api/health$|notebooks/[^/]+/quellen$).*)'],
 };

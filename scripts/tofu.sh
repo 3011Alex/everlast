@@ -12,6 +12,11 @@ passphrase="$live/.runtime/state-passphrase"
 [ -s "$passphrase" ] || (umask 077 && openssl rand -hex 32 >"$passphrase")
 TF_VAR_state_passphrase="$(cat "$passphrase")"
 export TF_VAR_state_passphrase
+# Passwort der Datenbank-Rolle ingest_worker (in der DB gesetzt von scripts/worker-passwort.sh)
+worker_pw="$live/.runtime/worker-db-passwort"
+[ -s "$worker_pw" ] || (umask 077 && openssl rand -hex 32 >"$worker_pw")
+TF_VAR_worker_db_password="$(cat "$worker_pw")"
+export TF_VAR_worker_db_password
 
 # Lockfile nur lesen: Provider-Hashes sind committet (tofu providers lock … für mehrere Plattformen).
 # Neu initialisieren, wenn noch nicht geschehen oder Lockfile bzw. Root-Konfiguration neuer sind (z. B. Update

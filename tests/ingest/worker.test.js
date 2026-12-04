@@ -1,0 +1,162 @@
+// Ingest-Worker gegen die echte Datenbank (Rolle ingest_worker) und echten Storage, mit Fake-LLM im Testprozess.
+// Testdaten legt ein echter Nutzer an; eingereiht wird wie in der Edge Function über enqueue_source.
+import { spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { embed } from '../fake-ollama/server.js';
+import { admin, db, entfernen, nachrichten, nutzer, pdf, quelle, sha256, url, warten } from './hilfen.js';
+
+const MAX_CHUNKS = 20;
+let a;
+let worker;
+let llm;
+let llmAufrufe = 0;
+let workerLog = '';
+
+beforeAll(async () => {
+  a = await nutzer('worker');
+  // Fake-LLM (nur Embeddings) im Testprozess
+  llm = createServer(async (req, res) => {
+    let body = '';
+    for await (const t of req) body += t;
+    llmAufrufe++;
+    const { input } = JSON.parse(body);
+    res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ embeddings: input.map(embed) }));
+  }).listen(0, '127.0.0.1');
+  await new Promise((r) => llm.once('listening', r));
+
+  worker = spawn(process.execPath, ['../../apps/worker/src/haupt.js'], {
+    env: {
+      PATH: process.env.PATH,
+      PGHOST: '127.0.0.1',
+      PGPORT: '54322',
+      PGDATABASE: 'postgres',
+      PGUSER: 'ingest_worker',
+      PGPASSWORD: readFileSync('../../infra/live/local/.runtime/worker-db-passwort', 'utf8').trim(),
+      LLM_BASE_URL: `http://127.0.0.1:${llm.address().port}`,
+      EMBED_MODEL: 'fake',
+      // Signierte URLs, die der Test erzeugt, zeigen auf die Host-Adresse der lokalen Supabase
+      STORAGE_ORIGIN: url,
+      MAX_CHUNKS: String(MAX_CHUNKS),
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  worker.stdout.on('data', (d) => { workerLog += d; });
+  worker.stderr.on('data', (d) => { workerLog += d; });
+});
+
+afterAll(async () => {
+  worker?.kill('SIGTERM');
+  llm?.close();
+  await entfernen(a);
+  await db.end();
+});
+
+// Datei als Nutzer speichern, Quelle als Nutzer anlegen, einreihen wie die Edge Function
+async function einreihen(daten, { typ = 'text/plain', sha = sha256(daten), link } = {}) {
+  const pfad = `${a.id}/${crypto.randomUUID()}-test`;
+  const up = await a.client.storage.from('sources').upload(pfad, new Blob([daten], { type: typ }), { contentType: typ });
+  if (up.error) throw up.error;
+  const { data, error } = await a.client.from('sources').insert({
+    notebook_id: a.notebook, title: 'Test', storage_path: pfad, mime_type: typ, size_bytes: daten.length,
+  }).select('id').single();
+  if (error) throw error;
+  const signiert = await a.client.storage.from('sources').createSignedUrl(pfad, 600);
+  const rpc = await admin.rpc('enqueue_source', {
+    p_source_id: data.id, p_sha256: sha, p_download_url: link ?? signiert.data.signedUrl,
+  });
+  if (rpc.error) throw rpc.error;
+  return data.id;
+}
+
+async function ende(id) {
+  try {
+    return await warten(async () => {
+      const q = await quelle(id);
+      return ['ready', 'failed'].includes(q?.status) && (await nachrichten(id)).every((m) => m.archiviert) ? q : null;
+    });
+  } catch (e) {
+    throw new Error(`${e.message}\nWorker-Log:\n${workerLog}`);
+  }
+}
+
+async function chunks(id) {
+  const { rows } = await db.query(
+    'select chunk_index, page, content, vector_dims(embedding) as dim from public.chunks where source_id = $1 order by chunk_index', [id]);
+  return rows;
+}
+
+describe('Worker', () => {
+  test('Text: Abschnitte mit Embeddings, bereit, Nachricht archiviert', async () => {
+    const id = await einreihen(Buffer.from('Der Leuchtturm von Westerhever steht auf einer Warft. '.repeat(40)));
+    expect((await ende(id)).status).toBe('ready');
+    const c = await chunks(id);
+    expect(c.length).toBeGreaterThan(1);
+    expect(c.every((x) => x.dim === 1024 && x.page === null)).toBe(true);
+    expect(c.map((x) => x.chunk_index)).toEqual(c.map((_, i) => i));
+  });
+
+  test('PDF: Seitenzahlen bleiben erhalten (Parser im Kindprozess)', async () => {
+    const id = await einreihen(pdf(['Erste Seite ueber Watt', 'Zweite Seite ueber Deiche']), { typ: 'application/pdf' });
+    expect((await ende(id)).status).toBe('ready');
+    expect((await chunks(id)).map((x) => [x.page, x.content])).toEqual([
+      [1, 'Erste Seite ueber Watt'],
+      [2, 'Zweite Seite ueber Deiche'],
+    ]);
+  });
+
+  test('erneute Zustellung (mindestens einmal): dieselben Abschnitte, keine Duplikate', async () => {
+    const id = await einreihen(Buffer.from('Idempotenz. '.repeat(200)));
+    await ende(id);
+    const vorher = await chunks(id);
+    const [erste] = await nachrichten(id);
+    await db.query('select pgmq.send($1, $2::jsonb)', ['ingest', JSON.stringify(erste.message)]);
+    await warten(async () => (await nachrichten(id)).length === 2 && (await nachrichten(id)).every((m) => m.archiviert));
+    expect(await chunks(id)).toEqual(vorher);
+    expect((await quelle(id)).status).toBe('ready');
+  });
+
+  test('Datei weicht von der geprüften Prüfsumme ab: failed', async () => {
+    const id = await einreihen(Buffer.from('echt'), { sha: sha256('etwas anderes') });
+    expect(await ende(id)).toMatchObject({ status: 'failed', error: 'Datei weicht von der geprüften ab' });
+    expect(await chunks(id)).toEqual([]);
+  });
+
+  test('fremde Download-Adresse (SSRF): failed, ohne Abruf', async () => {
+    const id = await einreihen(Buffer.from('x'), { link: 'http://169.254.169.254/storage/v1/object/sign/sources/x' });
+    expect(await ende(id)).toMatchObject({ status: 'failed', error: 'Unerlaubte Download-Adresse' });
+  });
+
+  test('zu viel Text: failed mit Grenze, ohne LLM-Aufrufe', async () => {
+    const vorher = llmAufrufe;
+    const id = await einreihen(Buffer.from('Viel Text. '.repeat(3000)));
+    expect(await ende(id)).toMatchObject({ status: 'failed', error: `Zu viel Text (mehr als ${MAX_CHUNKS} Abschnitte)` });
+    expect(llmAufrufe).toBe(vorher);
+  });
+
+  test('kaputtes PDF: failed („nicht lesbar“), Worker läuft weiter', async () => {
+    const id = await einreihen(Buffer.from('%PDF-1.4\nkein echtes PDF'), { typ: 'application/pdf' });
+    expect(await ende(id)).toMatchObject({ status: 'failed', error: 'Dokument nicht lesbar' });
+    const danach = await einreihen(Buffer.from('Weiter geht es.'));
+    expect((await ende(danach)).status).toBe('ready');
+  });
+
+  test('PDF ohne Text (z. B. Scan): failed mit Hinweis', async () => {
+    const id = await einreihen(pdf(['']), { typ: 'application/pdf' });
+    expect(await ende(id)).toMatchObject({ status: 'failed', error: 'Kein Text gefunden (gescanntes PDF?)' });
+  });
+
+  test('zu oft gelesen (Absturz beim Verarbeiten): failed statt Endlosschleife', async () => {
+    // Quelle ohne Nachricht anlegen und eine Nachricht einschleusen, die schon dreimal gelesen wurde
+    const id = await einreihen(Buffer.from('Absturz'), { link: 'http://127.0.0.1:1/storage/v1/object/sign/sources/x' });
+    await ende(id);
+    await db.query("update public.sources set status = 'pending', error = null where id = $1", [id]);
+    const [erste] = await nachrichten(id);
+    // Mit 2 s Verzögerung einreihen, damit der Worker sie erst nach dem Hochsetzen von read_ct sieht
+    const { rows } = await db.query('select pgmq.send($1, $2::jsonb, 2) as id', ['ingest', JSON.stringify(erste.message)]);
+    await db.query('update pgmq.q_ingest set read_ct = 3 where msg_id = $1', [rows[0].id]);
+    await warten(async () => (await nachrichten(id)).every((m) => m.archiviert));
+    expect(await quelle(id)).toMatchObject({ status: 'failed', error: 'Verarbeitung mehrfach abgebrochen' });
+  });
+});
