@@ -31,6 +31,7 @@ in den ADRs; hier steht, **wogegen** etwas schützt, **wo** es belegt ist und **
 | | Wer hat was released? | Signatur mit Workflow-Identität im öffentlichen Rekor-Log, SBOM-Attestation | `cosign verify` (Runbook release) |
 | **I**nformation Disclosure | Fremde Quellen lesen | RLS auf allen Tabellen, Storage-Pfade `<uid>/…`, exakte Vektorsuche je Notebook | RLS-Tests inkl. Storage und RPC |
 | | Originaldatei hinter einem Zitat-Link | `/quellen/<id>/datei` nur mit dem Nutzer-Token (RLS auf der Zeile, Storage-Policy auf der Datei), Text und Markdown als `text/plain` mit `nosniff`; PDFs inline nur für den Besitzer | Smoke-Test: eigene Datei, unbekannte ID 404; RLS-Tests inkl. Storage |
+| | Fremde Präsentation lesen oder anfordern | `presentations` mit RLS; Anlegen nur `notebook_id` (Spaltenrecht), `WITH CHECK` auf eigenes Notebook und verarbeitete Quelle; Einreihen per Trigger, keine für Nutzer ausführbare Definer-Funktion; Worker liest Abschnitte nur für eine Präsentation in Arbeit (ADR 0011) | RLS-Tests, pgTAP-Invariante, Soll-Liste der Rechte |
 | | Parser liest Geheimnisse des Workers | Kindprozess ohne Umgebung, Node-Permission-Model, Worker ohne Supabase-Schlüssel | Parser-Sperrtests |
 | | Daten über Bild-URLs aus der Antwort abziehen | Antwort nur als Text (React escapt, kein Markdown), CSP `img-src 'self' data:` in Caddy | Unit-Test: Quelle kann die Abgrenzung im Prompt nicht schließen |
 | | Fehlerberichte mit Nutzerdaten | Sentry ohne Header, Bodies, Cookies, IP (ADR 0007) | Unit-Test der Sentry-Konfiguration |
@@ -38,6 +39,7 @@ in den ADRs; hier steht, **wogegen** etwas schützt, **wo** es belegt ist und **
 | **D**enial of Service | Riesige oder kaputte Datei | 20 MB an drei Stellen, 500 Seiten, 384 MB Heap, SIGKILL nach 120 s, max. 2000 Abschnitte | Function- und Worker-Tests |
 | | Endlosschleife durch Absturz | `read_ct`-Grenze setzt `failed`, bevor gearbeitet wird | Worker-Test |
 | | Chat-Kosten treiben | Ein laufender Chat je Nutzer und Instanz (429), Frage ≤ 2000 Zeichen, 180 s; Cloud: Vercel-Firewall begrenzt `/api/chat` je IP (ADR 0006, 0010) | Code-Review; Firewall-Regel im Plan von `edge/vercel` |
+| | Präsentationen in Serie anfordern | Je Nutzer läuft höchstens eine (Unique-Index), 15 min Zeitlimit, Ausgabe ≤ 1500 Token, kein Neuversuch bei unbrauchbarer Antwort | RLS-Test (gleichzeitige Anforderungen), Worker-Tests |
 | | Ein Nutzer blockiert die Queue | **offen**: kein Kontingent je Nutzer (ADR 0005) | – |
 | **E**levation of Privilege | Container-Ausbruch | non-root (Ausnahme Ollama: root, aber ohne Capabilities und ohne Port), read-only Root-FS, keine Capabilities, `no-new-privileges`, Speichergrenzen | Festgelegt in `local-stack`; jede Abweichung zeigt der Drift-Plan vor dem Release |
 | | SSH auf Worker-Hosts | Kein Ingress, nur SSM; Härtung fail-closed (ADR 0009) | Hardening-Job auf frischem Ubuntu |
@@ -54,6 +56,8 @@ Deshalb zählt, was eine überredete Antwort anrichten kann:
 - Die Antwort wird **nur als Text** dargestellt. Links, Bilder und Markdown gibt es nicht; die CSP sichert das ein
   zweites Mal ab.
 - Zitate werden nur für Nummern gezeigt, die es im Prompt gab.
+- Für Präsentationen gilt dasselbe: Der Worker kürzt und prüft die Modell-Ausgabe (nur bekannte Quellennummern),
+  die Folien werden nur als Text dargestellt.
 
 Was bleibt: Eine präparierte Quelle kann ihren eigenen Leser mit falschen Aussagen täuschen. Dagegen hilft nur, die
 Zitate zu prüfen; die App zeigt dafür die Fundstelle.

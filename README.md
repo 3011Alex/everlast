@@ -1,6 +1,7 @@
 # everlast – NotebookLM-Klon als Infrastruktur-Showcase
 
-Quellen (PDF, Text) hochladen und mit ihnen chatten – Antworten mit Quellenangaben. Die App ist bewusst klein;
+Quellen (PDF, Text) hochladen und mit ihnen chatten – Antworten mit Quellenangaben, die sich bis zur PDF-Seite
+nachprüfen lassen. Aus den Quellen entsteht auf Wunsch eine Präsentation mit Belegen je Folie. Die App ist bewusst klein;
 der Schwerpunkt liegt auf der Infrastruktur drumherum.
 
 > **Status: alle Etappen umgesetzt** ([Roadmap](#roadmap)); die Cloud-Module werden nur geplant und getestet.
@@ -62,6 +63,7 @@ Wirkung mit `pruefen.sh`
 | 5 | Release-Pipeline: GHCR, Trivy-Gate, SBOM, Signatur (cosign keyless), signierte Ende-zu-Ende-Strecke | ✅ |
 | 6 | Cloud-Module (nur Plan): AWS-Organisation, OIDC, State, Host-Hardening, Worker und Edge | ✅ |
 | 7 | Doku: Architektur, Sicherheit (STRIDE), Skalierung (gemessen), Runbooks für Incident, Secrets und Migration-Backout, Demo-Ablauf | ✅ |
+| 8 | Zitate nachprüfbar (Auszug, Link zur PDF-Seite); Präsentation aus den Quellen im Hintergrund, als PDF druckbar ([ADR 0011](docs/adr/0011-praesentation.md)) | ✅ |
 
 Dokumentation: [Architektur](docs/architecture.md) · [Sicherheit](docs/security.md) ·
 [Skalierung](docs/scaling.md) · [Runbooks](docs/runbooks) · [Entscheidungen (ADRs)](docs/adr) ·

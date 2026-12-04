@@ -20,6 +20,9 @@ GitHub offen: Actions (ein `infra.yml`-Lauf mit Plan in der Zusammenfassung), Se
 
 - Anmelden, Notebook anlegen, PDF hochladen. Der Status wechselt von „wartet“ über „wird verarbeitet“ zu „bereit“.
 - Frage stellen: Die Antwort kommt als Stream, darunter die Zitate mit Quelle und Seite (`[1] Titel, S. 3`).
+- Ein Zitat aufklappen: Auszug des Abschnitts, bei PDFs „Im PDF öffnen (S. x)“.
+- „Präsentation“ im Quellen-Panel: entsteht im Hintergrund (Queue, Worker), danach Folien mit Belegen und
+  „Als PDF speichern“ ([ADR 0011](adr/0011-praesentation.md)). Mit dem lokalen Modell vorher erstellen, es dauert.
 - Dieselbe Seite in Handybreite.
 - **Erzählen:** Der Upload geht über eine Edge Function, die Typ und Größe prüft. Ein Worker ohne Supabase-Schlüssel
   verarbeitet ihn über eine Queue (pgmq). Der Parser läuft isoliert ([ADR 0005](adr/0005-ingest.md)).
