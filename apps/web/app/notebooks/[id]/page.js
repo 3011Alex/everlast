@@ -15,6 +15,13 @@ const FEHLER = {
   fehler: 'Das hat nicht geklappt. Bitte erneut versuchen.',
 };
 
+const PRAES = {
+  pending: 'Wird erstellt – Antworten im Chat warten so lange.',
+  processing: 'Wird erstellt – Antworten im Chat warten so lange.',
+  ready: 'Fertig.',
+  failed: 'Fehlgeschlagen.',
+};
+
 // pending ohne Prüfsumme wurde nie eingereiht: Upload abgebrochen, wartet nicht wirklich
 const statusText = (q) => (q.status === 'pending' && !q.content_sha256 ? 'Upload abgebrochen' : STATUS[q.status]);
 
@@ -45,6 +52,7 @@ export default async function Notebook({ params, searchParams }) {
     .order('created_at', { ascending: false })
     .limit(100);
   const nachrichten = (neueste ?? []).reverse();
+  const { data: praes } = await sb.from('presentations').select('status').eq('notebook_id', id).maybeSingle();
 
   // Handy-Ansicht: Lösch-Dialog und Fehler (Hochladen, Löschen, Erneut) gehören zu den Quellen; sonst die gewählte,
   // sonst wo gerade etwas zu tun ist
@@ -116,6 +124,13 @@ export default async function Notebook({ params, searchParams }) {
                 </li>
               ))}
             </ul>
+            {quellen.some((q) => q.status === 'ready') && (
+              <div className="praes-karte">
+                <strong>Präsentation</strong>
+                <p>{PRAES[praes?.status] ?? 'Foliensatz aus den Quellen, jeder Punkt mit Beleg.'}</p>
+                <a href={`/notebooks/${id}/praesentation`}>{praes?.status === 'ready' ? 'Präsentation ansehen' : 'Zur Präsentation'} ›</a>
+              </div>
+            )}
             {/* Bestätigung ohne JavaScript: Der Knopf erscheint erst nach dem Aufklappen. Während der Verarbeitung klappte
                 der Meta-Refresh das Feld alle 3 s wieder zu – dort führt ein Link auf dieselbe Seite ohne Refresh */}
             {laeuft && !loeschen

@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { embed } from '../fake-ollama/server.js';
+import { embed, praesentation } from '../fake-ollama/server.js';
 import { admin, db, entfernen, nachrichten, nutzer, pdf, quelle, sha256, url, warten } from './hilfen.js';
 
 const MAX_CHUNKS = 20;
@@ -12,17 +12,24 @@ let a;
 let worker;
 let llm;
 let llmAufrufe = 0;
+let chatModus = 'ok'; // ok | kaputt | haengt
 let workerLog = '';
 
 beforeAll(async () => {
   a = await nutzer('worker');
-  // Fake-LLM (nur Embeddings) im Testprozess
+  // Fake-LLM im Testprozess: Embeddings und (für Präsentationen) Chat mit strukturierter Ausgabe
   llm = createServer(async (req, res) => {
     let body = '';
     for await (const t of req) body += t;
     llmAufrufe++;
-    const { input } = JSON.parse(body);
-    res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ embeddings: input.map(embed) }));
+    const anfrage = JSON.parse(body);
+    if (req.url === '/api/chat') {
+      if (chatModus === 'haengt') return; // antwortet nie – der Worker muss selbst abbrechen
+      const inhalt = chatModus === 'kaputt' ? 'kein JSON' : JSON.stringify(praesentation(anfrage.messages));
+      return res.writeHead(200, { 'Content-Type': 'application/json' })
+        .end(JSON.stringify({ message: { role: 'assistant', content: inhalt }, done: true, done_reason: 'stop' }));
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ embeddings: anfrage.input.map(embed) }));
   }).listen(0, '127.0.0.1');
   await new Promise((r) => llm.once('listening', r));
 
@@ -36,6 +43,7 @@ beforeAll(async () => {
       PGPASSWORD: readFileSync('../../infra/live/local/.runtime/worker-db-passwort', 'utf8').trim(),
       LLM_BASE_URL: `http://127.0.0.1:${llm.address().port}`,
       EMBED_MODEL: 'fake',
+      CHAT_MODEL: 'fake',
       // Signierte URLs, die der Test erzeugt, zeigen auf die Host-Adresse der lokalen Supabase
       STORAGE_ORIGIN: url,
       MAX_CHUNKS: String(MAX_CHUNKS),
@@ -75,6 +83,18 @@ async function ende(id) {
     return await warten(async () => {
       const q = await quelle(id);
       return ['ready', 'failed'].includes(q?.status) && (await nachrichten(id)).every((m) => m.archiviert) ? q : null;
+    });
+  } catch (e) {
+    throw new Error(`${e.message}\nWorker-Log:\n${workerLog}`);
+  }
+}
+
+async function praesentationEnde(id) {
+  try {
+    return await warten(async () => {
+      const { rows } = await db.query('select * from public.presentations where id = $1', [id]);
+      const offen = await db.query("select 1 from pgmq.q_praesentation where message->>'presentation_id' = $1", [id]);
+      return ['ready', 'failed'].includes(rows[0]?.status) && offen.rowCount === 0 ? rows[0] : null;
     });
   } catch (e) {
     throw new Error(`${e.message}\nWorker-Log:\n${workerLog}`);
@@ -158,5 +178,70 @@ describe('Worker', () => {
     await db.query('update pgmq.q_ingest set read_ct = 3 where msg_id = $1', [rows[0].id]);
     await warten(async () => (await nachrichten(id)).every((m) => m.archiviert));
     expect(await quelle(id)).toMatchObject({ status: 'failed', error: 'Verarbeitung mehrfach abgebrochen' });
+  });
+});
+
+describe('Präsentation', () => {
+  let quellId;
+  beforeAll(async () => {
+    quellId = await einreihen(Buffer.from('Ebbe und Flut wechseln zweimal am Tag. Das Watt fällt dabei trocken.'));
+    expect((await ende(quellId)).status).toBe('ready');
+  });
+  // Wie die App: fertige oder gescheiterte löschen, neu anlegen (der Trigger reiht ein)
+  const anfordern = async () => {
+    await a.client.from('presentations').delete().eq('notebook_id', a.notebook).in('status', ['ready', 'failed']);
+    const { data, error } = await a.client.from('presentations').insert({ notebook_id: a.notebook }).select('id').single();
+    if (error) throw error;
+    return data.id;
+  };
+
+  test('Folien mit aufgelösten Quellen und Auszug, Nachricht archiviert', async () => {
+    chatModus = 'ok';
+    const p = await praesentationEnde(await anfordern());
+    expect(p.status).toBe('ready');
+    expect(p.folien.map((f) => f.titel)).toEqual(['Einstieg', 'Kern', 'Fazit']);
+    // Das Fake-LLM zitiert Quelle [1] mit dem Anfang ihres Abschnitts
+    expect(p.quellen).toHaveLength(1);
+    expect(p.quellen[0]).toMatchObject({ n: 1, titel: 'Test' });
+    expect(p.quellen[0].auszug.startsWith(p.folien[0].punkte[0].text.slice(0, 40))).toBe(true);
+    const { rows } = await db.query('select notebook_id from public.sources where id = $1', [p.quellen[0].source_id]);
+    expect(rows[0].notebook_id).toBe(a.notebook);
+  });
+
+  test('neu erstellen ersetzt die fertige Präsentation', async () => {
+    const id = await anfordern();
+    await praesentationEnde(id);
+    const { rows } = await db.query('select id from public.presentations where notebook_id = $1', [a.notebook]);
+    expect(rows.map((r) => r.id)).toEqual([id]);
+  });
+
+  test('unbrauchbare Antwort des Modells: sofort failed, kein zweiter Versuch', async () => {
+    chatModus = 'kaputt';
+    const vorher = llmAufrufe;
+    const p = await praesentationEnde(await anfordern());
+    expect(p).toMatchObject({ status: 'failed', error: 'Das Modell hat keine brauchbare Präsentation geliefert' });
+    expect(llmAufrufe - vorher).toBe(1);
+    chatModus = 'ok';
+  });
+
+  test('während der Erstellung gelöscht: Worker bricht ab und archiviert', async () => {
+    chatModus = 'haengt';
+    const id = await anfordern();
+    await warten(async () => (await db.query("select 1 from public.presentations where id = $1 and status = 'processing'", [id])).rowCount);
+    const { error } = await a.client.from('presentations').delete().eq('id', id);
+    expect(error).toBeNull();
+    await warten(async () => (await db.query("select 1 from pgmq.a_praesentation where message->>'presentation_id' = $1", [id])).rowCount, 30_000);
+    chatModus = 'ok';
+    // Der Worker ist danach frei für die nächste
+    expect((await praesentationEnde(await anfordern())).status).toBe('ready');
+  });
+
+  test('erneute Zustellung einer fertigen Präsentation: nur archivieren, nicht neu erzeugen', async () => {
+    const id = await anfordern();
+    await praesentationEnde(id);
+    const vorher = llmAufrufe;
+    await db.query('select pgmq.send($1, $2::jsonb)', ['praesentation', JSON.stringify({ presentation_id: id })]);
+    await warten(async () => (await db.query("select 1 from pgmq.q_praesentation where message->>'presentation_id' = $1", [id])).rowCount === 0);
+    expect(llmAufrufe).toBe(vorher);
   });
 });

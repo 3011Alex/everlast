@@ -177,6 +177,7 @@ resource "docker_container" "worker" {
     "PGPASSWORD=${var.worker_db_password}",
     "LLM_BASE_URL=${var.llm_base_url}",
     "EMBED_MODEL=${var.embed_model}",
+    "CHAT_MODEL=${var.chat_model}",
     "STORAGE_ORIGIN=http://kong:8000",
   ], local.worker_sentry)
   # Bei SIGTERM gibt der Worker seine Nachricht sofort frei (set_vt 0) und beendet sich

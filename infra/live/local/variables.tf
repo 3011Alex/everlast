@@ -55,9 +55,8 @@ variable "embed_model" {
   default = null
 }
 
-# tflint-ignore: terraform_unused_declarations # absichtlich ungenutzt (siehe description)
 variable "chat_model" {
-  description = "Nur für die Web-App (über release.sh in der Farb-Umgebung); hier deklariert, damit die tfvars gültig bleiben."
+  description = "Chat-Modell: für die Web-App über release.sh in der Farb-Umgebung, für Präsentationen im Worker (ADR 0011)."
   type        = string
   default     = null
 }

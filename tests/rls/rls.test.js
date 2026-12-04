@@ -240,3 +240,57 @@ describe('A kann sich keine Rechte erschleichen', () => {
     expect(error).toBeNull();
   });
 });
+
+// Präsentationen: anfordern per insert (nur notebook_id; RLS prüft Besitz und verarbeitete Quelle), einreihen per
+// Trigger, lesen und löschen nur die eigenen, Ergebnis schreiben nur der Worker
+describe('Präsentationen', () => {
+  let praesA;
+  beforeAll(async () => {
+    // Fertige Präsentation von A wie vom Worker geschrieben (Service-Key nur fürs Testdaten-Setup)
+    const p = await admin.from('presentations').insert({
+      notebook_id: notebookA.id, owner_id: a.id, status: 'ready', titel: 'Geheim', folien: [], quellen: [],
+    }).select().single();
+    expect(p.error).toBeNull();
+    praesA = p.data;
+  });
+
+  test('anonym: weder anfordern noch lesen', async () => {
+    expect((await anon.from('presentations').insert({ notebook_id: notebookA.id })).error).not.toBeNull();
+    expect((await anon.from('presentations').select()).data ?? []).toEqual([]);
+  });
+  test('B liest und löscht die Präsentation von A nicht', async () => {
+    expect((await b.client.from('presentations').select().eq('id', praesA.id)).data).toEqual([]);
+    await b.client.from('presentations').delete().eq('id', praesA.id);
+    expect((await admin.from('presentations').select('id').eq('id', praesA.id)).data).toHaveLength(1);
+  });
+  test('B fordert keine Präsentation für das Notebook von A an', async () => {
+    const { error } = await b.client.from('presentations').insert({ notebook_id: notebookA.id });
+    expect(error?.code).toBe(RLS);
+  });
+  test('A setzt weder Status, Besitzer noch Inhalt selbst', async () => {
+    for (const felder of [{ status: 'ready' }, { owner_id: b.id }, { titel: 'gefälscht' }, { folien: [] }]) {
+      const { error } = await a.client.from('presentations').insert({ notebook_id: notebookA.id, ...felder });
+      expect(error?.code, JSON.stringify(felder)).toBe(RLS);
+    }
+    const upd = await a.client.from('presentations').update({ titel: 'gefälscht' }).eq('id', praesA.id);
+    expect(upd.error?.code).toBe(RLS);
+  });
+  test('ohne verarbeitete Quelle keine Anforderung', async () => {
+    await a.client.from('presentations').delete().eq('id', praesA.id);
+    const { error } = await a.client.from('presentations').insert({ notebook_id: notebookA.id });
+    expect(error?.code).toBe(RLS);
+  });
+  test('Gegenprobe: mit verarbeiteter Quelle klappt es; gleichzeitig höchstens eine', async () => {
+    const q = await admin.from('sources').update({ status: 'ready', content_sha256: sha }).eq('id', sourceA.id);
+    expect(q.error).toBeNull();
+    const zwei = await Promise.all([1, 2].map(() =>
+      a.client.from('presentations').insert({ notebook_id: notebookA.id }).select('id, status, owner_id').single()));
+    const gut = zwei.filter((r) => r.error === null);
+    expect(gut).toHaveLength(1);
+    expect(gut[0].data).toMatchObject({ status: 'pending', owner_id: a.id });
+    expect(zwei.find((r) => r.error)?.error.code).toBe('23505');
+    // A darf die laufende löschen (ein Worker bricht dann ab)
+    const { data } = await a.client.from('presentations').delete().eq('notebook_id', notebookA.id).select('id');
+    expect(data.map((r) => r.id)).toEqual([gut[0].data.id]);
+  });
+});

@@ -94,6 +94,9 @@ Bestehende Migrationen ändern ist verboten (CI-Check `migrations-append-only.sh
   Änderung vorher ab). Das Release ist nötig, weil die Chat-URL (`LLM_BASE_URL`) in der Farb-Umgebung steht und
   sonst noch auf den alten Server zeigt. Ein neues Embedding-Modell heißt zudem: alle Quellen neu einbetten
   (ADR 0005).
+- Präsentationen erzeugt der Worker (ADR 0011): Er nimmt `chat_model` aus dem Stack, nicht aus der Farbe. Ein
+  Modellwechsel ändert damit auch den Worker – wie beim Embedding-Modell `make up && make release`; ein Rollback
+  der App stellt das Präsentationsmodell nicht zurück.
 - Sentry-DSN setzen oder ändern (`infra/live/local/sentry.auto.tfvars.json`, ADR 0007): `make up && make release`.
   `make up` startet nur den Worker neu (die Vorprüfung des Releases lehnt die offene Änderung sonst ab), das
   Release bringt die DSN in die neue Farbe – durch Gate 2, mit Rollback.

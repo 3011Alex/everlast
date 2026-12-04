@@ -81,6 +81,11 @@ variable "embed_model" {
   type        = string
 }
 
+variable "chat_model" {
+  description = "Sprachmodell des Workers für Präsentationen (ADR 0011). Der Chat der App nimmt das Modell der Farbe."
+  type        = string
+}
+
 # ── Sprachmodell (Ollama) ─────────────────────────────────────────────────────────────────────────
 variable "ollama_image" {
   description = "Ollama-Image, per Digest gepinnt (manuell aktualisiert wie Caddy, siehe Runbook release.md)."

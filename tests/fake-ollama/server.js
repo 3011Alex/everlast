@@ -2,6 +2,7 @@
 // - Embeddings sind deterministisch: gehashte Wörter in 1024 Dimensionen, normiert. Texte mit gleichen Wörtern
 //   liegen nah beieinander – die Vektorsuche liefert also nachvollziehbare Treffer.
 // - Chat antwortet mit dem Anfang des ersten Quellenabschnitts und zitiert ihn als [1].
+// - Mit „format“ (strukturierte Ausgabe, Präsentation): drei Folien, jede mit dem Anfang von Quelle [1].
 // Keine Abhängigkeiten; Start: node server.js (Port 11434 wie Ollama).
 import { createServer } from 'node:http';
 
@@ -36,6 +37,18 @@ export function antwort(messages) {
   return m ? `Laut Quelle [1]: ${m[1].trim().slice(0, 200)}` : 'Dazu finde ich nichts in den Quellen.';
 }
 
+// Präsentation: drei Folien aus dem Anfang von Quelle [1] (nur die Nutzernachricht: der System-Prompt enthält ein
+// Beispiel mit [1])
+export function praesentation(messages) {
+  const text = messages.at(-1)?.content ?? '';
+  const m = text.match(/\[1\][^\n]*\n([^\n]*)/);
+  const satz = m ? m[1].trim().slice(0, 200) : 'Keine Quellen.';
+  return {
+    titel: 'Überblick',
+    folien: ['Einstieg', 'Kern', 'Fazit'].map((titel) => ({ titel, punkte: [{ text: satz, quellen: [1] }] })),
+  };
+}
+
 async function json(req) {
   let body = '';
   for await (const teil of req) body += teil;
@@ -56,11 +69,11 @@ const server = createServer(async (req, res) => {
       return res.end(JSON.stringify({ model, embeddings: liste.map(embed) }));
     }
     if (req.method === 'POST' && req.url === '/api/chat') {
-      const { model, messages = [], stream = true } = await json(req);
-      const text = antwort(messages);
+      const { model, messages = [], stream = true, format } = await json(req);
+      const text = format ? JSON.stringify(praesentation(messages)) : antwort(messages);
       if (!stream) {
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        return res.end(JSON.stringify({ model, message: { role: 'assistant', content: text }, done: true }));
+        return res.end(JSON.stringify({ model, message: { role: 'assistant', content: text }, done: true, done_reason: 'stop' }));
       }
       res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
       for (const stueck of text.match(/.{1,12}/gs)) {

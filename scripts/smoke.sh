@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Smoke-Test über Caddy gegen eine laufende Farbe: Anmelden → Notebook anlegen → wiederfinden → Session-Refresh →
-# Quelle hochladen → vom Worker verarbeitet → Frage im Chat → löschen (keine Datei-Reste) → Abmelden.
+# Quelle hochladen → vom Worker verarbeitet → Frage im Chat → Präsentation → löschen (keine Datei-Reste) → Abmelden.
 # Prüft damit Routing, Session-Cookies hinter dem Proxy, Supabase-Anbindung, RLS mit echtem Nutzer-Token und den
 # Ingest und Chat Ende zu Ende (Edge Function, Queue, Worker, Embedding- und Chat-Modell).
 #   scripts/smoke.sh http://preview.notebook.localhost
@@ -107,6 +107,35 @@ erwarte "$(datei "$basis/quellen/$quelle_id/datei")" "200 text/plain; charset=ut
 cmp -s "$tmp/datei" "$tmp/quelle.txt" || fehler "Smoke: Originaldatei weicht von der hochgeladenen ab"
 erwarte "$(datei "$basis/quellen/$(cat /proc/sys/kernel/random/uuid)/datei" | cut -d' ' -f1)" 404 \
   "Originaldatei einer unbekannten Quelle"
+
+# Präsentation (Hintergrund: Trigger → Queue → Worker). Fake-LLM: bis „fertig“ samt Folien und Beleg. Ein echtes
+# Modell braucht Minuten – dort nur prüfen, dass der Worker sie aufnimmt, und sie während der Arbeit löschen.
+praes="$basis/notebooks/$notebook_id/praesentation"
+erwarte "$(anfrage -H 'Origin: http://fremde-seite.example' -X POST "$praes/erstellen")" "403 " \
+  "Präsentation von fremder Herkunft (CSRF)"
+erwarte "$(anfrage -X POST "$praes/erstellen")" "303 $praes" "Präsentation anfordern"
+if grep -q everlast-fake-llm "$LIVE/llm.auto.tfvars.json" 2>/dev/null; then
+  for _ in $(seq 1 60); do
+    anfrage "$praes" >/dev/null
+    grep -q 'data-praesentation="\(ready\|failed\)"' "$tmp/body" && break
+    sleep 1
+  done
+  grep -q 'data-praesentation="ready"' "$tmp/body" \
+    || fehler "Smoke: Präsentation nicht fertig ($(grep -o 'data-praesentation="[a-z]*"' "$tmp/body" || echo 'keine Seite'))"
+  grep -q 'data-folie="3"' "$tmp/body" || fehler "Smoke: Präsentation ohne Folien"
+  grep -q "<blockquote>$kennung:" "$tmp/body" || fehler "Smoke: Folie ohne Beleg aus der Quelle"
+else
+  erwarte "$(anfrage -X POST "$praes/erstellen")" "303 $praes?fehler=laeuft" "zweite Präsentation, während eine läuft"
+  for _ in $(seq 1 60); do
+    anfrage "$praes" >/dev/null
+    grep -q 'data-praesentation="pending"' "$tmp/body" || break
+    sleep 1
+  done
+  ! grep -q 'data-praesentation="pending"' "$tmp/body" || fehler "Smoke: Worker nimmt die Präsentation nicht auf"
+fi
+erwarte "$(anfrage -X POST "$praes/loeschen")" "303 $basis/notebooks/$notebook_id" "Präsentation löschen"
+erwarte "$(anfrage "$praes")" "200 " "Präsentationsseite nach dem Löschen"
+grep -q 'data-praesentation="keine"' "$tmp/body" || fehler "Smoke: Präsentation nach dem Löschen noch da"
 
 erwarte "$(anfrage -X POST "$basis/quellen/$quelle_id/loeschen")" "303 $basis/notebooks/$notebook_id?ansicht=quellen" "Quelle löschen"
 objekte=$(curl -fsS -H @"$tmp/admin" -H 'Content-Type: application/json' -d "{\"prefix\": \"$nutzer_id/\"}" \
