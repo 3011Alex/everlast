@@ -12,6 +12,11 @@ variable "konto_id" {
   type        = string
 }
 
+variable "flow_logs" {
+  description = "VPC-Flow-Logs anlegen. false nur für den Plan ohne Konto: Das Modul fragt die Konto-ID per API ab."
+  type        = bool
+}
+
 variable "region" {
   type    = string
   default = "eu-central-1"

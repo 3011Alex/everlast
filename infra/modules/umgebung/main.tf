@@ -16,10 +16,22 @@ module "netz" {
   enable_nat_gateway = true
   single_nat_gateway = true
 
-  # Default-SG ohne Regeln (nichts landet versehentlich in einer offenen Gruppe). VPC-Flow-Logs bewusst noch nicht:
-  # Das Modul fragt dafür beim Plan die Konto-ID ab (aws_caller_identity) – das ginge nur mit Konto (ADR 0008).
+  # Default-SG ohne Regeln (nichts landet versehentlich in einer offenen Gruppe)
   manage_default_security_group = true
   default_security_group_egress = []
+
+  # VPC-Flow-Logs (abgelehnter und angenommener Verkehr) nach CloudWatch, für die Analyse nach einem Vorfall. Nur
+  # beim Plan ohne Konto aus: Das Modul fragt dafür die Konto-ID ab (aws_caller_identity), ADR 0008.
+  enable_flow_log                                 = var.flow_logs
+  create_flow_log_cloudwatch_log_group            = true
+  create_flow_log_cloudwatch_iam_role             = true
+  flow_log_traffic_type                           = "ALL"
+  flow_log_cloudwatch_log_group_retention_in_days = 90
+  # Nur VPC-Flow-Logs dieses Kontos dürfen die Rolle übernehmen (Schutz gegen „Confused Deputy“)
+  flow_log_cloudwatch_iam_role_conditions = [
+    { test = "StringEquals", variable = "aws:SourceAccount", values = [var.konto_id] },
+    { test = "ArnLike", variable = "aws:SourceArn", values = ["arn:aws:ec2:${var.region}:${var.konto_id}:vpc-flow-log/*"] },
+  ]
 }
 
 module "supabase" {
