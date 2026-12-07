@@ -55,7 +55,7 @@ Wirkung mit `pruefen.sh`
 
 ## Bewusst nicht gebaut
 
-Die Anzeige warnt vor Überoptimierung. Diese Dinge sind entschieden, aber absichtlich nicht umgesetzt:
+Die Stellenanzeige warnt vor Überoptimierung. Diese Dinge sind entschieden, aber absichtlich nicht umgesetzt:
 
 | Nicht gebaut | Warum | Ab wann |
 |---|---|---|
@@ -63,8 +63,8 @@ Die Anzeige warnt vor Überoptimierung. Diese Dinge sind entschieden, aber absic
 | Apply gegen echte AWS-Konten | kein Konto, kein Budget, öffentliches Repo | erster Kunde ([ADR 0008](docs/adr/0008-cloud-nur-plan.md)) |
 | Canary | zu wenig Verkehr für aussagekräftige Vergleiche | messbarer Verkehr ([ADR 0004](docs/adr/0004-blue-green-und-canary.md)) |
 | Autoscaling der Worker | mehr Worker helfen erst mit schnellerem Modell (gemessen) | GPU-Inferenz ([scaling.md](docs/scaling.md)) |
-| Kontingente je Nutzer | bei einer Handvoll Nutzer kein Bedarf | ab etwa 100 Nutzern ([ADR 0005](docs/adr/0005-ingest.md)) |
-| Eigener GPU-Betrieb | lokales CPU-Modell zeigt den Ablauf; GPU kostet ~900 USD/Monat | echte Nutzer ([scaling.md](docs/scaling.md#kosten-geschätzt)) |
+| Kontingente je Nutzer | offenes, akzeptiertes Risiko bei einer Handvoll Nutzer ([security.md](docs/security.md)) | vor der Öffnung für fremde Nutzer ([ADR 0005](docs/adr/0005-ingest.md)) |
+| Eigener GPU-Betrieb | lokales CPU-Modell zeigt den Ablauf; eine GPU kostet ~900 USD/Monat | Dauerlast oder Daten dürfen das Haus nicht verlassen; vorher ein verwalteter Dienst ([scaling.md](docs/scaling.md#kosten-geschätzt)) |
 
 ## Roadmap
 

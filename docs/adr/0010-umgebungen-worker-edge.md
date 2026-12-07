@@ -35,9 +35,10 @@ unterscheiden sich nur in Werten. Jede Umgebung hat ein eigenes Workload-Konto u
 - Fargate wäre die Alternative ohne Hosts. Die Instanz zeigt aber die verlangte Host-Härtung (ADR 0009).
 - Kein Port nach innen, keine öffentliche IP, kein SSH-Schlüssel. Zugriff über SSM Session Manager.
 - IMDSv2 mit Hop-Limit 1: Container erreichen die Zugangsdaten der Instanzrolle nicht.
-- Das Image wird per Digest gestartet und in `release.yml` signiert. Der Host prüft die Signatur vor jedem Start
-  (`cosign verify-attestation`, gleiche Identität wie lokal); ohne gültige Signatur startet der Worker nicht. Ohne
-  Bindung an einen Commit: Ein älteres signiertes Image ginge durch, der Digest kommt fest aus den tfvars. Ein neues Image bedeutet ein neues Launch-Template und damit einen rollierenden Instance Refresh.
+- Das Image wird per Digest gestartet und in `release.yml` signiert. Der Host prüft die Signatur einmal beim Boot
+  (`cosign verify-attestation`, gleiche Identität wie lokal); ohne gültige Signatur fährt er herunter und wird
+  ersetzt. Ohne Bindung an einen Commit: Ein älteres signiertes Image ginge durch, der Digest kommt fest aus den
+  tfvars. Ein neues Image bedeutet ein neues Launch-Template und damit einen rollierenden Instance Refresh.
 - **Fail-closed:** Der Worker startet erst, wenn `harden.sh` und `pruefen.sh` durchgelaufen sind. Sonst fährt die Instanz herunter, wird beendet und ersetzt.
 - **Gesundheit:** Ist der Container dreimal in Folge nicht „healthy“ (Docker-Healthcheck, Herzschlag), meldet sich die Instanz bei der Gruppe als ungesund und wird ersetzt.
 - **Instance Refresh:** Er startet erst neue Instanzen, dann beendet er die alten (100–200 %, dafür ist `max_size` doppelt so groß wie die feste Anzahl). Werden neue ungesund, etwa durch ein kaputtes Image oder fehlende Parameter, scheitert der Refresh und rollt automatisch zurück.
@@ -72,7 +73,7 @@ unterscheiden sich nur in Werten. Jede Umgebung hat ein eigenes Workload-Konto u
 - **Nicht geprüft**, das zeigt erst ein echtes Konto:
   - ob die Root-CA von Supabase auch den Pooler signiert;
   - ob CloudWatch beim Verschlüsseln über SNS die Bedingung `aws:SourceAccount` erfüllt, sonst kämen Alarme still nicht an;
-  - ob cosign auf dem Host Sigstore und GHCR erreicht; fällt Sigstore aus, startet der Worker nicht und die Instanz
-    wird ersetzt (fail-closed);
+  - ob der Host beim Boot github.com (cosign), Sigstore und GHCR erreicht; sonst fährt er herunter und wird ersetzt
+    (fail-closed), laufende Instanzen sind nicht betroffen;
   - ob Flow-Logs mit den Bedingungen `aws:SourceAccount`/`aws:SourceArn` in CloudWatch ankommen (sonst still `DeliverLogsErrorMessage`);
   - ob der Instance Refresh bei ungesunden neuen Instanzen wie dokumentiert scheitert und zurückrollt.

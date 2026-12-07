@@ -85,23 +85,24 @@ den Faktor 12 kleiner. Die Plattform hätte also Reserve, das Modell nicht.
 
 ## Kosten (geschätzt)
 
-Grobe Monatskosten für dev und prod bei wenig Last, Listenpreise Stand 12/2026, ohne Gewähr. Nie angewendet, also
-nicht gemessen.
+Grobe Monatskosten bei wenig Last: Listenpreise on-demand in eu-central-1, Stand 12/2026, ohne Gewähr, zuzüglich
+Datenverkehr. Nie angewendet, also nicht gemessen.
 
-| Posten | dev | prod | Anmerkung |
+| Posten | dev | prod | gesamt |
 |---|---|---|---|
-| NAT-Gateway | ~38 USD | ~38 USD | je Umgebung eins (ADR 0010), plus Datenverkehr |
-| Worker (t3.small) | ~17 USD (1) | ~34 USD (2) | |
-| KMS, CloudWatch, Flow-Logs | ~5 USD | ~10 USD | |
-| Supabase Pro + Compute | ~45 USD (beide) | | eine Organisation, zwei Projekte |
-| Vercel Pro | ~20 USD je Platz | | |
-| Cloudflare | 0 | 0 | nur DNS |
-| **Summe ohne Modell** | **~200 USD** | | |
-| Modell: GPU-Instanz 24/7 | | ~900 USD | z. B. eine kleine GPU-Instanz in eu-central-1 |
-| Modell: verwalteter Dienst | | nach Nutzung | z. B. Bedrock eu-central-1; bei wenig Last günstiger |
+| NAT-Gateway (eins je Umgebung, ADR 0010) | ~38 USD | ~38 USD | ~76 USD |
+| Worker t3.small (dev 1, prod 2) | ~17 USD | ~34 USD | ~51 USD |
+| KMS, CloudWatch, Flow-Logs, Trail | ~5 USD | ~10 USD | ~15 USD |
+| Supabase Pro (eine Organisation, zwei Projekte) | | | ~45 USD |
+| Vercel Pro | | | ~20 USD je Platz |
+| Cloudflare (nur DNS) | | | 0 |
+| **Summe ohne Modell** | | | **~210 USD** |
+| Modell: eine GPU-Instanz 24/7 (g5.xlarge) | | | ~900 USD |
 
-Der größte Posten ist das Modell. Für wenige Nutzer ist ein verwalteter Dienst billiger als eine eigene GPU; der
-eigene Betrieb lohnt erst bei Dauerlast oder wenn Daten das Haus nicht verlassen dürfen.
+Der größte Posten ist das Modell. Ein verwalteter Dienst (z. B. Bedrock in eu-central-1) kostet nach Nutzung und
+ist bei wenig Last günstiger, braucht aber einen zweiten LLM-Anschluss neben der Ollama-API und ein anderes
+Embedding-Modell, also alle Quellen neu einbetten (ADR 0005). Eigener Betrieb lohnt bei Dauerlast oder wenn Daten
+das Haus nicht verlassen dürfen.
 
 ## Selbst messen
 

@@ -13,14 +13,16 @@ liefert **mindestens einmal** aus.
 
 - **Prüfen vor dem Einreihen, in einer Edge Function** (`register-source`) mit dem Token des Nutzers: Typ an den
   Magic Bytes, höchstens 20 MB (auch ohne `Content-Length`), sicherer Dateiname, Upload nach `<uid>/…`. RLS
-  entscheidet, ob das Notebook dem Nutzer gehört. Nur das Einreihen (`enqueue_source`, `requeue_source`) läuft mit dem
+  entscheidet, ob das Notebook dem Nutzer gehört. `verify_jwt` ist aus; die Function prüft den Nutzer selbst
+  (`auth.getUser`). Die Upload-Route ist vom Next.js-Proxy ausgenommen, weil er Bodies über 10 MB still kürzt. Nur das Einreihen (`enqueue_source`, `requeue_source`) läuft mit dem
   Service-Key; die Nachricht enthält `source_id` und eine signierte URL (24 h).
 - **Worker ohne Supabase-Schlüssel**, nur mit der DB-Rolle `ingest_worker`. Download nur von `STORAGE_ORIGIN` (gegen
   SSRF), ohne Redirects, mit Größengrenze; danach Vergleich der SHA-256 mit der geprüften Prüfsumme.
 - **Parser im Kindprozess:** ohne Umgebungsvariablen, im Node-Permission-Model (kein Netz, kein Dateizugriff außer
   Code), 384 MB Heap, SIGKILL nach 120 s, pdf.js ohne `eval`, höchstens 500 Seiten. Das Permission Model ist laut
   Node **keine Sicherheitsgrenze**; es erschwert den Angriff. Die echte Grenze (eigene UID oder Container ohne Netz)
-  ist der nächste Schritt.
+  ist der nächste Schritt; bis dahin begrenzen der gehärtete Container (read-only, ohne Capabilities, non-root,
+  kein Port) und die engen Rechte von `ingest_worker` den Schaden.
 - **Zustellung:** Sichtbarkeit 120 s, alle 60 s verlängert; bei SIGTERM sofort freigeben. Ab dem vierten Lesen setzt
   der Worker `failed`, bevor er arbeitet (keine Endlosschleife). Chunks werden in **einer Transaktion** ersetzt,
   doppelte Zustellung erzeugt keine Duplikate. Höchstens 2000 Abschnitte je Quelle.
@@ -34,8 +36,11 @@ liefert **mindestens einmal** aus.
 
 - Ohne erreichbares Embedding-Modell scheitert jedes Release an Gate 2 – gewollt, ohne Ingest ist die App kaputt.
 - Ein Modellwechsel heißt: alle Quellen neu einbetten; einen Mechanismus dafür gibt es noch nicht.
-- **Kein Kontingent je Nutzer:** Viele große Uploads eines Nutzers verzögern alle. Nächster Schritt: offene Quellen je
-  Nutzer in der Function begrenzen (429), dann mehr Worker.
+- **Kein Kontingent je Nutzer:** Viele große Uploads eines Nutzers verzögern alle. Über 24 h hinaus enden betroffene
+  Quellen mit „nicht mehr abrufbar“ (Retry möglich). Nächster Schritt: offene Quellen je Nutzer in der Function
+  begrenzen (429), dann mehr Worker.
+- Das DB-Passwort des Workers steht lokal in der Container-Umgebung (`docker inspect`) und in
+  `infra/live/local/.runtime/` (gitignored); in der Cloud kommt es aus dem SSM Parameter Store.
 - Kein OCR: gescannte PDFs enden mit „Kein Text gefunden“.
 - Der Healthcheck des Workers sieht keine hängende DB-Abfrage; dafür braucht es eine Metrik zum Queue-Alter.
 - Dependabot kennt Deno nicht; die Function-Abhängigkeiten sind per `deno.lock` gepinnt und werden von Hand
