@@ -1,0 +1,107 @@
+name: deploy
+
+# Release der Web-App auf Vercel (ADR 0004, 0010): Migrationen → Deployment ohne Domain → Gate Health → Promote.
+# Vorbereitet, nie gelaufen: Ohne Repo-Variable VERCEL_ORG_ID wird der Job übersprungen. Projekt-ID, Projekt-Ref und
+# Secrets liegen im Environment der Umgebung (dev, prod; Pflicht-Reviewer). Ein Job, damit eine Freigabe genügt.
+# Der Worker gehört nicht dazu: Sein Image wechselt per tfvars und Instance Refresh (Runbook erster-apply).
+
+on:
+  workflow_dispatch:
+    inputs:
+      umgebung:
+        description: Ziel-Umgebung
+        required: true
+        default: dev
+        type: choice
+        options: [dev, prod]
+
+permissions: {}
+
+concurrency:
+  group: deploy-${{ inputs.umgebung }}
+  cancel-in-progress: false
+
+env:
+  MISE_VERSION: "2026.12.2"
+
+jobs:
+  deploy:
+    name: Deploy nach Vercel (vorbereitet, inaktiv)
+    if: vars.VERCEL_ORG_ID != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: ${{ inputs.umgebung }}
+    permissions:
+      contents: read
+    env:
+      VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: node pnpm
+          cache: false
+
+      # Supabase-CLI aus dem Lockfile des Repos, Vercel-CLI aus tools/vercel (eigenes Lockfile)
+      - name: Werkzeuge in fester Version
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --dir tools/vercel install --frozen-lockfile --ignore-workspace
+
+      # Expand/Contract (Runbook release.md): Die laufende Version verträgt das neue Schema. Scheitert ein späterer
+      # Schritt, bleibt die Migration stehen – Korrektur per Forward-Fix (migration-backout.md).
+      - name: Migrationen und Edge Function
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+        run: |
+          pnpm exec supabase link --project-ref "$PROJECT_REF"
+          pnpm exec supabase db push
+          pnpm exec supabase functions deploy register-source --project-ref "$PROJECT_REF"
+
+      # Jede Umgebung hat ein eigenes Vercel-Projekt (everlast-<umgebung>); "production" ist dessen Produktionsziel.
+      # Das Token nur in den Schritten, die mit Vercel sprechen: Der Build führt fremden Code aus und kann es so nicht
+      # direkt lesen. Gegen einen manipulierten Workspace hülfe erst ein eigener Job ohne Secrets.
+      - name: Projekt-Einstellungen holen
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: tools/vercel/node_modules/.bin/vercel pull --yes --environment=production
+
+      - name: Bauen
+        run: tools/vercel/node_modules/.bin/vercel build --prod
+
+      - name: Ohne Domain deployen
+        id: deploy
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          url=$(tools/vercel/node_modules/.bin/vercel deploy --prebuilt --prod --skip-domain)
+          [[ $url =~ ^https://[a-z0-9.-]+\.vercel\.app$ ]] || { echo "::error::unerwartete Ausgabe von vercel deploy"; exit 1; }
+          echo "url=$url" >>"$GITHUB_OUTPUT"
+          echo "Deployment (noch ohne Produktiv-Traffic): $url" >>"$GITHUB_STEP_SUMMARY"
+
+      # Gate: Supabase erreichbar und Schlüssel gültig (api/health). Login, RLS und Chat prüft nur der lokale Smoke-Test.
+      - name: Gate Health
+        env:
+          URL: ${{ steps.deploy.outputs.url }}
+          BYPASS: ${{ secrets.VERCEL_BYPASS }}
+        run: |
+          for i in $(seq 1 10); do
+            if curl -fsS --max-time 10 -H "x-vercel-protection-bypass: $BYPASS" "$URL/api/health" | jq -e '.status == "ok"' >/dev/null; then
+              echo "Gate Health: ok"; exit 0
+            fi
+            sleep 6
+          done
+          echo "::error::Gate Health gescheitert – nicht befördert, Produktiv-Traffic unverändert"
+          exit 1
+
+      - name: Befördern
+        env:
+          URL: ${{ steps.deploy.outputs.url }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: tools/vercel/node_modules/.bin/vercel promote "$URL" --yes

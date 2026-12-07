@@ -32,7 +32,7 @@ Auch zu zweit getrennt halten; allein: nacheinander, nicht gleichzeitig.
    `make up` Container ersetzt (`docker logs everlast-<dienst> > …`, Supabase-, Vercel- und CloudTrail-Logs des
    Zeitraums exportieren). Ersetzte Container nehmen ihre Logs mit.
 3. **Eindämmen vor Ursache:** Den Schaden stoppen, bevor die Ursache klar ist.
-   - Kam es mit einem Release? → `make rollback` ([rollback.md](rollback.md)). Ein Rollback ist billig, die
+   - Kam es mit einem Release? → lokal `make rollback`, in der Cloud `vercel rollback` ([rollback.md](rollback.md)). Ein Rollback ist billig, die
      Ursache kann man danach in der Preview untersuchen.
    - Geheimnis offen? → rotieren ([secrets.md](secrets.md)).
    - Mandantentrennung verletzt? → **in der Datenbank** eindämmen, nicht in der App: Nutzer erreichen PostgREST und

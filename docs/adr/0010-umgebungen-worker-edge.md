@@ -15,7 +15,7 @@ geplant und getestet, nie angewendet.
 unterscheiden sich nur in Werten. Jede Umgebung hat ein eigenes Workload-Konto und einen eigenen State.
 
 **App auf Vercel** (`edge/vercel`), Region `fra1`, neben Supabase in eu-central-1.
-- Deployments kommen aus CI, nicht aus einer Git-Verknüpfung: `vercel deploy --prod --skip-domain` → Gate → `vercel promote`. So bleibt das Release-Gate vor jedem Produktiv-Traffic (ADR 0004).
+- Deployments kommen aus CI, nicht aus einer Git-Verknüpfung: `vercel deploy --prod --skip-domain` → Gate → `vercel promote`. So bleibt das Release-Gate vor jedem Produktiv-Traffic (ADR 0004). Vorbereitet in `.github/workflows/deploy.yml` (inaktiv, nie gelaufen); das Gate dort prüft nur `api/health`, der volle Smoke-Test braucht die lokale Supabase.
 - Previews und nicht beförderte Deployments sind geschützt. Das Gate erreicht sie mit dem Bypass-Header für Automatisierung; dessen Secret steht im State.
 - Skew Protection: Alte Clients bekommen nach dem Umschalten noch ihre Assets.
 - Die Vercel-Firewall begrenzt die Rate des Chat-Pfads. Jede Frage kostet Embedding und Inferenz.

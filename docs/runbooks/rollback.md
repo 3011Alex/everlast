@@ -22,6 +22,19 @@ make rollback           # = scripts/rollback.sh
   `infra/live/local/release.auto.tfvars.json` darauf setzen, `make up`.
 - Antwortet danach nicht die Ziel-Farbe, nimmt das Skript den Rollback selbst zurück (Exit 1).
 
+## Cloud (Vercel)
+
+Vorbereitet, nie geübt. Das vorherige Produktiv-Deployment bleibt bei Vercel erhalten. Angemeldet über
+`VERCEL_TOKEN` (oder `vercel login`), im Projektordner nach `vercel link` bzw. mit `--scope <team>`:
+
+```bash
+vercel rollback --yes              # zurück auf das vorherige Produktiv-Deployment (Instant Rollback)
+vercel promote <deployment-url>    # oder gezielt ein älteres Deployment befördern
+```
+
+- Dauer: Sekunden, kein Neubau. Datenbank und Edge Function bleiben wie bei lokal (siehe unten).
+- Danach wieder über `deploy.yml` deployen; Vercel befördert nach einem Rollback nicht automatisch.
+
 ## Was ein Rollback NICHT tut
 
 - **Datenbank:** Migrationen bleiben angewendet. Weil Releases Expand/Contract folgen ([release.md](release.md)),

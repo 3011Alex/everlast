@@ -1,0 +1,9 @@
+{
+  "name": "everlast-vercel-cli",
+  "private": true,
+  "description": "Vercel-CLI in fester Version für .github/workflows/deploy.yml – eigenes Lockfile, außerhalb des Workspaces",
+  "packageManager": "pnpm@12.26.0",
+  "devDependencies": {
+    "vercel": "68.0.0"
+  }
+}

@@ -17,12 +17,15 @@ reicht nie: Wer klonen konnte, hat es. Nach jeder Notfall-Rotation ein Incident 
 | Sentry-DSN (optional) | `infra/live/local/sentry.auto.tfvars.json` (gitignored) | App, Worker | bei Verdacht |
 | **Cloud (nur geplant)** | | | |
 | Passwort `ingest_worker` | SSM `SecureString` unter `/<name>/<umgebung>/worker/PGPASSWORD`, eigener KMS-Schlüssel | Worker-Instanzen | 90 Tage |
-| Supabase-DB-Passwort (`postgres`) | Im State (verschlüsselt, KMS); danach nur noch im Passwort-Manager | Migrationen (`supabase db push`) | 90 Tage |
+| Supabase-DB-Passwort (`postgres`) | Im State (verschlüsselt, KMS); danach im Passwort-Manager und als CI-Secret `SUPABASE_DB_PASSWORD` | Migrationen (`supabase db push`) | 90 Tage |
 | Supabase Secret Key | Supabase (Edge Function bekommt ihn als Umgebung) | `register-source` (nur Einreihen) | 90 Tage |
 | Supabase Publishable Key | Vercel-Umgebung | Browser, App | kein Geheimnis, RLS schützt |
 | Vercel Bypass-Secret | Vercel-Projekt, State, CI-Secret | Gate vor `vercel promote` | 90 Tage |
 | Sentry-DSN | Vercel-Umgebung (sensitive), SSM | App, Worker | bei Verdacht |
-| Provider-Tokens (Cloudflare, Vercel, Supabase) | Nur Umgebungsvariable der Person, die applied | `tofu apply` | kurz befristet ausstellen |
+| Provider-Tokens für `tofu apply` (Cloudflare, Vercel, Supabase) | Nur Umgebungsvariable der Person, die applied | `tofu apply` | kurz befristet ausstellen |
+| `VERCEL_TOKEN` | GitHub-Environment `dev` bzw. `prod` (Secret); auf das Team begrenzt, mit Ablaufdatum | `deploy.yml`: nur pull, deploy, promote; nicht in der Umgebung des Builds | 90 Tage |
+| `SUPABASE_ACCESS_TOKEN` | GitHub-Environment `dev` bzw. `prod` (Secret); persönliches Token, gilt für alle Projekte des Kontos | `deploy.yml`: Migrationen, Function | 90 Tage |
+| `SUPABASE_DB_PASSWORD`, `VERCEL_BYPASS` | GitHub-Environment `dev` bzw. `prod` (Secret), Kopie der Werte oben | `deploy.yml` | mit dem Original |
 | `TFVARS_*` | GitHub-Environment `aws-management` (Secrets) | `infra.yml` Apply | bei Änderung |
 | AWS-Zugriff | **keine Schlüssel**: OIDC-Rollen für CI, Identity Center für Menschen; SCP verbietet IAM-Access-Keys | – | – |
 | KMS-Schlüssel | AWS | State, Trail, Worker-Parameter | automatisch jährlich |
@@ -77,18 +80,23 @@ umstellen und deployen, mit dem Smoke-Test prüfen (Upload wird eingereiht), dan
 es kein echtes Projekt gibt: wie die Plattform einen zweiten Schlüssel benennt. Vor dem ersten Einsatz ausprobieren.
 
 **Supabase-DB-Passwort:** Im Dashboard zurücksetzen. OpenTofu ignoriert Änderungen daran (`ignore_changes`), es
-gibt also keinen Diff. Der Wert im State bleibt der alte und ist danach wertlos. Das neue Passwort nur im
-Passwort-Manager ablegen.
+gibt also keinen Diff. Der Wert im State bleibt der alte und ist danach wertlos. Das neue Passwort im
+Passwort-Manager ablegen und das Secret `SUPABASE_DB_PASSWORD` in den Environments `dev`/`prod` ersetzen, sonst
+scheitert `deploy.yml` beim `db push`.
 
 **Vercel Bypass-Secret:** `tofu apply -replace=<pfad>.vercel_project_protection_bypass.gate` (Pfad per
 `tofu state list | grep protection_bypass`) erzeugt ein neues Secret, das alte verfällt. Danach das CI-Secret
 ersetzen. Bis dahin scheitert nur das Gate, nicht die laufende App.
 
-**Provider-Tokens:** Im jeweiligen Dashboard widerrufen. Nichts im Repo oder State hängt an ihnen.
+**Provider-Tokens für `tofu apply`:** Im jeweiligen Dashboard widerrufen. Nichts im Repo oder State hängt an ihnen.
 
-**Person scheidet aus:** Zuweisungen im Identity Center entfernen, GitHub-Zugang und Reviewer-Rolle im Environment
-`aws-management` entziehen, Zugänge zu Supabase, Vercel, Cloudflare und Sentry löschen. Danach alles rotieren,
+**CI-Tokens (`VERCEL_TOKEN`, `SUPABASE_ACCESS_TOKEN`):** Neues Token ausstellen, Environment-Secret in `dev` und
+`prod` ersetzen, dann das alte widerrufen. Beide gehören zum Konto der Person, die das Deployment verantwortet.
+
+**Person scheidet aus:** Zuweisungen im Identity Center entfernen, GitHub-Zugang und Reviewer-Rolle in den Environments
+`aws-management`, `dev` und `prod` entziehen, Zugänge zu Supabase, Vercel, Cloudflare und Sentry löschen. Danach alles rotieren,
 was die Person kannte: Supabase-DB-Passwort, Bypass-Secret und `TFVARS_*`, falls sie darin Werte gesehen hat.
+Gehören `VERCEL_TOKEN` oder `SUPABASE_ACCESS_TOKEN` ihrem Konto, enden sie mit ihm: vorher neu ausstellen (oben).
 
 ## Prüfen
 
