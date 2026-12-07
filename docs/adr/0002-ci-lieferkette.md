@@ -61,6 +61,6 @@ Unbedenklichkeit. Gegen eine kompromittierte Abhängigkeit oder ein kompromittie
 Trivy-Vorfall oben) hilft sie nicht – dagegen helfen gepinnte Versionen, der Cooldown und das Trivy-Gate *vor*
 dem Signieren.
 
-**Ausblick.** SLSA-Build-Provenance (`actions/attest-build-provenance`) als zweite Aussage; in der Cloud die
-Prüfung beim Start statt nur im Release-Skript (Worker-Host: `cosign verify-attestation` vor `docker run`,
-Admission-Policy bei Kubernetes).
+**Ausblick.** SLSA-Build-Provenance (`actions/attest-build-provenance`) als zweite Aussage; die Prüfung
+beim Start ist für den Worker-Host umgesetzt (`cosign verify-attestation` beim Boot, ADR 0010, ohne Commit-Bindung);
+bei Kubernetes wäre es eine Admission-Policy.

@@ -108,7 +108,7 @@ run "haertung" {
   }
 
   assert {
-    condition     = strcontains(local.user_data, "if /usr/local/sbin/harden.sh && /usr/local/sbin/pruefen.sh; then") && strcontains(local.user_data, "else systemctl poweroff; fi")
+    condition     = strcontains(local.user_data, "if /usr/local/sbin/harden.sh && /usr/local/sbin/pruefen.sh && /usr/local/sbin/cosign-installieren.sh && /usr/local/sbin/worker-signatur.sh; then") && strcontains(local.user_data, "else systemctl poweroff; fi")
     error_message = "Worker startet erst nach Härtung und Prüfung, sonst fährt die Instanz herunter"
   }
 
@@ -126,6 +126,22 @@ run "haertung" {
   assert {
     condition     = strcontains(local.user_data, var.worker_image)
     error_message = "Worker startet genau das Image per Digest"
+  }
+
+  assert {
+    condition = (
+      strcontains(local.user_data, "cosign verify-attestation --type cyclonedx")
+      && strcontains(local.user_data, "--certificate-identity https://github.com/3011Alex/everlast/.github/workflows/release.yml@refs/heads/main")
+      && strcontains(local.user_data, "--certificate-oidc-issuer https://token.actions.githubusercontent.com \\\n        ${var.worker_image} >/dev/null")
+      && strcontains(local.user_data, "sha256sum -c")
+    )
+    error_message = "Worker startet nur mit gültiger Signatur des konfigurierten Images aus release.yml auf main"
+  }
+
+  # cosign auf dem Host in derselben Version wie lokal und in CI (mise.toml) – sonst driften die Bundle-Formate
+  assert {
+    condition     = strcontains(local.user_data, "/download/v${regex("cosign = \"([0-9.]+)\"", file("../../../mise.toml"))[0]}/cosign-linux-amd64")
+    error_message = "cosign-Version im cloud-init weicht von mise.toml ab (Prüfsumme mit aktualisieren)"
   }
 }
 
