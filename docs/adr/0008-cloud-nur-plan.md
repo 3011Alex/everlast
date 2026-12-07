@@ -23,7 +23,7 @@ plausibel aus“, aber keine Eigenlösung, die echte Konten nur simuliert.
 
 | Rolle | `sub` | Rechte |
 |---|---|---|
-| plan | `repo:3011Alex/everlast:pull_request` | `ReadOnlyAccess` + `kms:Decrypt` für den State; plant mit `-lock=false` |
+| plan | `repo:3011Alex/everlast:pull_request` | `ReadOnlyAccess` + `kms:Decrypt` für den State; State-Objekte nur von `bootstrap/` und `management/` (Deny); plant mit `-lock=false` |
 | apply | `repo:3011Alex/everlast:environment:aws-management` | `AdministratorAccess` im Management-Konto; Environment nur von `main`, mit Freigabe |
 
 - `aws-management` ist ein eigenes Environment und bewusst nicht `prod`. So kann kein App-Deployment die Rolle der Organisation annehmen.
@@ -52,7 +52,7 @@ plausibel aus“, aber keine Eigenlösung, die echte Konten nur simuliert.
 
 - **Nicht geprüft** ist, was nur ein echtes Konto zeigt: Limits, Rechte zur Laufzeit, Reihenfolgen beim ersten Apply, Eigenheiten der APIs. Das Runbook [erster-apply.md](../runbooks/erster-apply.md) beschreibt die manuellen Schritte und die Reihenfolge.
 - **Geheimnisse im State:** Wo ein Provider sie verlangt, stehen sie im State. Werte, die OpenTofu nicht braucht, setzt das Runbook direkt.
-- **Was die Plan-Rolle liest:** Mit `ReadOnlyAccess` liest sie nicht nur den State, sondern alle S3-Objekte und SSM-Parameter im Management-Konto. Dort liegen bewusst keine Workload-Geheimnisse.
+- **Was die Plan-Rolle liest:** Mit `ReadOnlyAccess` liest sie SSM-Parameter und Konfiguration im Management-Konto; dort liegen bewusst keine Workload-Geheimnisse. S3-Objekte liest sie nur eingeschränkt: Der State-Bucket enthält auch die States von dev und prod mit Geheimnissen (Supabase-DB-Passwort, Vercel-Bypass-Secret), deshalb erlaubt ihr ein expliziter Deny (`s3:GetObject*` außer auf `bootstrap/` und `management/`) nur diese beiden States – keine älteren Versionen der übrigen, keine Objekte anderer Buckets.
 - **Wer an die Plan-Rolle kommt:** jeder, der einen PR aus einem Branch dieses Repos öffnet. Bei einem Team-Repo gehörten Plan-Läufe mit echtem State deshalb hinter eine Freigabe. Leserollen in Member-Konten bekämen `ViewOnlyAccess` plus gezielt den State.
 - **Öffentliches Repo und CI-Apply:** Logs und Job-Zusammenfassungen sind öffentlich. Der Apply-Job zeigt daher vor der Freigabe nur Aktion, Adresse und die Namen geänderter Attribute. Ob eine SCP gelockert oder verschärft wird, sieht man dort nicht. Werte kommen über Secrets herein, Root-Outputs sind `sensitive`, die Ausgabe des Applys wird gefiltert. Fehlermeldungen von AWS können trotzdem Werte enthalten. Für echten Betrieb gehört der Apply deshalb in ein privates Ops-Repo oder auf einen Runner mit privaten Logs; dort kann der Freigebende den vollen Plan sehen.
 - **Logs:** Die Logs des Organisations-Trails liegen im eigenen Log-Archiv-Konto, getrennt von den Workloads. Administratoren der Organisation können sie dort trotzdem löschen. S3 Object Lock oder eine SCP auf die Security-OU wäre der nächste Schritt. Der Trail protokolliert nur Management-Events: Wer ein Objekt im State-Bucket liest, zeigen erst S3-Data-Events für diesen Bucket. Ein S3-Zugriffs-Logging gibt es bewusst nicht (es bräuchte einen weiteren Log-Bucket).
