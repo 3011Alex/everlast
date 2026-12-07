@@ -35,7 +35,7 @@ unterscheiden sich nur in Werten. Jede Umgebung hat ein eigenes Workload-Konto u
 - Fargate wäre die Alternative ohne Hosts. Die Instanz zeigt aber die verlangte Host-Härtung (ADR 0009).
 - Kein Port nach innen, keine öffentliche IP, kein SSH-Schlüssel. Zugriff über SSM Session Manager.
 - IMDSv2 mit Hop-Limit 1: Container erreichen die Zugangsdaten der Instanzrolle nicht.
-- Das Image wird per Digest gestartet und in `release.yml` signiert. Der Host prüft die Signatur einmal beim Boot
+- Das Image wird per Digest gestartet und in `release.yml` signiert. Der Host prüft die Signatur beim ersten Boot
   (`cosign verify-attestation`, gleiche Identität wie lokal); ohne gültige Signatur fährt er herunter und wird
   ersetzt. Ohne Bindung an einen Commit: Ein älteres signiertes Image ginge durch, der Digest kommt fest aus den
   tfvars. Ein neues Image bedeutet ein neues Launch-Template und damit einen rollierenden Instance Refresh.

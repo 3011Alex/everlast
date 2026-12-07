@@ -92,8 +92,8 @@ Datenverkehr. Nie angewendet, also nicht gemessen.
 |---|---|---|---|
 | NAT-Gateway (eins je Umgebung, ADR 0010) | ~38 USD | ~38 USD | ~76 USD |
 | Worker t3.small (dev 1, prod 2) | ~17 USD | ~34 USD | ~51 USD |
-| KMS, CloudWatch, Flow-Logs, Trail | ~5 USD | ~10 USD | ~15 USD |
-| Supabase Pro (eine Organisation, zwei Projekte) | | | ~45 USD |
+| KMS, CloudWatch, Flow-Logs, Trail, EBS, NAT-IP | ~10 USD | ~15 USD | ~25 USD |
+| Supabase Pro (eine Organisation, zwei Projekte) | | | ~35 USD |
 | Vercel Pro | | | ~20 USD je Platz |
 | Cloudflare (nur DNS) | | | 0 |
 | **Summe ohne Modell** | | | **~210 USD** |

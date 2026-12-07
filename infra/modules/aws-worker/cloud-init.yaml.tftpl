@@ -82,6 +82,7 @@ write_files:
       set -euo pipefail
       cd "$(mktemp -d)"
       curl -fsSL --retry 3 -o cosign-linux-amd64 https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64
+      # Prüfsumme bei einem Versionssprung erneuern: curl -fsSL <release>/cosign_checksums.txt | grep linux-amd64
       echo "318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6  cosign-linux-amd64" | sha256sum -c --quiet
       install -m 0755 cosign-linux-amd64 /usr/local/bin/cosign
   - path: /usr/local/sbin/worker-signatur.sh
@@ -90,7 +91,7 @@ write_files:
       #!/usr/bin/env bash
       # Gate Signatur wie lokal (scripts/release-lib.sh): Nur ein Image, für das release.yml auf main eine
       # SBOM-Attestation signiert hat, startet. Ohne Commit-Bindung – der Digest kommt fest aus den tfvars.
-      # Einmal beim Boot (runcmd, fail-closed): Der Digest ändert sich auf der Instanz nie, und ein Neustart des
+      # Einmal beim ersten Boot der Instanz (runcmd, fail-closed): Der Digest ändert sich auf der Instanz nie, und ein Neustart des
       # Containers soll nicht von Sigstore abhängen.
       set -euo pipefail
       export TUF_ROOT=/var/lib/cosign # cosign legt seinen TUF-Cache sonst unter $HOME ab
@@ -122,7 +123,7 @@ write_files:
       [Install]
       WantedBy=multi-user.target
 
-# Fail-closed: Der Worker startet nur, wenn Härtung und Prüfung durchlaufen. Scheitert eins, fährt die Instanz herunter
+# Fail-closed: Der Worker startet nur, wenn Härtung, Prüfung und Signaturprüfung des Images durchlaufen. Scheitert eins, fährt die Instanz herunter
 # und wird beendet (instance_initiated_shutdown_behavior), die Auto Scaling Group startet eine neue. Ein ungehärteter
 # Host verarbeitet so nie Jobs. Der Start selbst blockiert nicht: Fehlen Parameter, versucht es Restart=always weiter,
 # und die Gesundheitsmeldung ersetzt die Instanz erst nach Minuten.

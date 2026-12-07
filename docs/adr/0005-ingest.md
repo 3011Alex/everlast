@@ -14,11 +14,12 @@ liefert **mindestens einmal** aus.
 - **Prüfen vor dem Einreihen, in einer Edge Function** (`register-source`) mit dem Token des Nutzers: Typ an den
   Magic Bytes, höchstens 20 MB (auch ohne `Content-Length`), sicherer Dateiname, Upload nach `<uid>/…`. RLS
   entscheidet, ob das Notebook dem Nutzer gehört. `verify_jwt` ist aus; die Function prüft den Nutzer selbst
-  (`auth.getUser`). Die Upload-Route ist vom Next.js-Proxy ausgenommen, weil er Bodies über 10 MB still kürzt. Nur das Einreihen (`enqueue_source`, `requeue_source`) läuft mit dem
+  (`auth.getUser`). Die Upload-Route ist vom Next.js-Proxy ausgenommen, weil er Bodies über 10 MB still kürzt.
+  Nur das Einreihen (`enqueue_source`, `requeue_source`) läuft mit dem
   Service-Key; die Nachricht enthält `source_id` und eine signierte URL (24 h).
 - **Worker ohne Supabase-Schlüssel**, nur mit der DB-Rolle `ingest_worker`. Download nur von `STORAGE_ORIGIN` (gegen
   SSRF), ohne Redirects, mit Größengrenze; danach Vergleich der SHA-256 mit der geprüften Prüfsumme.
-- **Parser im Kindprozess:** ohne Umgebungsvariablen, im Node-Permission-Model (kein Netz, kein Dateizugriff außer
+- **Parser im Kindprozess:** ohne Umgebungsvariablen, im Node-Permission-Model (kein Netz, keine Kindprozesse, kein Dateizugriff außer
   Code), 384 MB Heap, SIGKILL nach 120 s, pdf.js ohne `eval`, höchstens 500 Seiten. Das Permission Model ist laut
   Node **keine Sicherheitsgrenze**; es erschwert den Angriff. Die echte Grenze (eigene UID oder Container ohne Netz)
   ist der nächste Schritt; bis dahin begrenzen der gehärtete Container (read-only, ohne Capabilities, non-root,
