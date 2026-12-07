@@ -120,7 +120,7 @@ locals {
   }) }
 }
 
-# Plan: liest alles, schreibt nichts. Läuft mit -lock=false (kein Lockfile im Bucket nötig). Wer einen PR aus einem
+# Plan: liest fast alles (State nur von bootstrap und management), schreibt nichts. Läuft mit -lock=false (kein Lockfile im Bucket nötig). Wer einen PR aus einem
 # Branch dieses Repos öffnet, kommt an die Rolle (ADR 0008) – deshalb liest sie nur die States ohne Geheimnisse.
 resource "aws_iam_role" "plan" {
   name                 = "${var.name}-tofu-plan"
