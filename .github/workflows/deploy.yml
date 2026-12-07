@@ -65,7 +65,8 @@ jobs:
           pnpm exec supabase functions deploy register-source --project-ref "$PROJECT_REF"
 
       # Jede Umgebung hat ein eigenes Vercel-Projekt (everlast-<umgebung>); "production" ist dessen Produktionsziel.
-      # Das Token nur in den Schritten, die mit Vercel sprechen – nicht im Build, der fremden Code ausführt.
+      # Das Token nur in den Schritten, die mit Vercel sprechen: Der Build führt fremden Code aus und kann es so nicht
+      # direkt lesen. Gegen einen manipulierten Workspace hülfe erst ein eigener Job ohne Secrets.
       - name: Projekt-Einstellungen holen
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
