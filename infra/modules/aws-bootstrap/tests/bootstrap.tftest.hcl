@@ -45,6 +45,14 @@ run "oidc_vertrauen_exakt" {
   }
 
   assert {
+    condition = anytrue([for s in jsondecode(aws_iam_role_policy.plan_state.policy).Statement :
+      s.Effect == "Deny" && s.Action == ["s3:GetObject*"] && !can(s.Resource) &&
+      toset(s.NotResource) == toset(["${aws_s3_bucket.state.arn}/bootstrap/*", "${aws_s3_bucket.state.arn}/management/*"])
+    ])
+    error_message = "Plan-Rolle liest Objekte nur in den States bootstrap und management (Freigabeliste)"
+  }
+
+  assert {
     condition     = aws_kms_key.state.enable_key_rotation
     error_message = "State-Schlüssel rotiert jährlich"
   }
