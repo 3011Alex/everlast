@@ -94,6 +94,9 @@ resource "aws_iam_openid_connect_provider" "github" {
 }
 
 locals {
+  # States mit Geheimnissen (Supabase-DB-Passwort, Vercel-Bypass-Secret) bzw. aus Member-Konten
+  states_mit_geheimnissen = ["dev", "prod", "log-archive"]
+
   # Wer die Rolle annehmen darf, legt allein der sub-Claim fest – exakt (StringEquals), nie mit Wildcards
   vertrauen = { for rolle, sub in {
     plan = "repo:${var.github_repo}:pull_request" # Plan in Pull Requests
@@ -116,8 +119,9 @@ locals {
   }) }
 }
 
-# Plan: liest alles, schreibt nichts. Läuft mit -lock=false (kein Lockfile im Bucket nötig). Den State lesen kann
-# sie trotzdem – wer einen PR aus einem Branch dieses Repos öffnet, kommt damit an Werte im State (ADR 0008).
+# Plan: liest alles, schreibt nichts. Läuft mit -lock=false (kein Lockfile im Bucket nötig). Wer einen PR aus einem
+# Branch dieses Repos öffnet, kommt an die Rolle (ADR 0008) – deshalb liest sie nur die States ohne Geheimnisse
+# (bootstrap, management). dev, prod und log-archive plant sie ohnehin nicht (Member-Konten).
 resource "aws_iam_role" "plan" {
   name                 = "${var.name}-tofu-plan"
   assume_role_policy   = local.vertrauen.plan
@@ -134,11 +138,20 @@ resource "aws_iam_role_policy" "plan_state" {
   role = aws_iam_role.plan.id
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [{
-      Effect   = "Allow"
-      Action   = ["kms:Decrypt"]
-      Resource = aws_kms_key.state.arn
-    }]
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = ["kms:Decrypt"]
+        Resource = aws_kms_key.state.arn
+      },
+      {
+        # Ein expliziter Deny schlägt das Allow aus ReadOnlyAccess – auch für ältere Versionen (Versionierung an)
+        Sid      = "KeineWorkloadStates"
+        Effect   = "Deny"
+        Action   = ["s3:GetObject", "s3:GetObjectVersion"]
+        Resource = [for root in local.states_mit_geheimnissen : "${aws_s3_bucket.state.arn}/${root}/*"]
+      },
+    ]
   })
 }
 

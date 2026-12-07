@@ -45,6 +45,14 @@ run "oidc_vertrauen_exakt" {
   }
 
   assert {
+    condition = anytrue([for s in jsondecode(aws_iam_role_policy.plan_state.policy).Statement :
+      s.Effect == "Deny" && contains(s.Action, "s3:GetObject") && contains(s.Action, "s3:GetObjectVersion") &&
+      length(setsubtract([for r in ["dev", "prod", "log-archive"] : "${aws_s3_bucket.state.arn}/${r}/*"], s.Resource)) == 0
+    ])
+    error_message = "Plan-Rolle darf die States von dev, prod und log-archive nicht lesen (auch keine alten Versionen)"
+  }
+
+  assert {
     condition     = aws_kms_key.state.enable_key_rotation
     error_message = "State-Schlüssel rotiert jährlich"
   }
