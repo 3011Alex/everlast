@@ -1,0 +1,94 @@
+name: deploy
+
+# Release der Web-App auf Vercel (ADR 0004, 0010): Migrationen → Deployment ohne Domain → Gate Health → Promote.
+# Vorbereitet, nie gelaufen: Ohne Repo-Variable VERCEL_ORG_ID wird der Job übersprungen. Projekt-ID, Projekt-Ref und
+# Secrets liegen im Environment der Umgebung (dev, prod; Pflicht-Reviewer). Ein Job, damit eine Freigabe genügt.
+# Der Worker gehört nicht dazu: Sein Image wechselt per tfvars und Instance Refresh (Runbook erster-apply).
+
+on:
+  workflow_dispatch:
+    inputs:
+      umgebung:
+        description: Ziel-Umgebung
+        type: choice
+        options: [dev, prod]
+
+permissions: {}
+
+concurrency:
+  group: deploy-${{ inputs.umgebung }}
+  cancel-in-progress: false
+
+env:
+  MISE_VERSION: "2026.12.2"
+
+jobs:
+  deploy:
+    name: Deploy nach Vercel (vorbereitet, inaktiv)
+    if: vars.VERCEL_ORG_ID != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: ${{ inputs.umgebung }}
+    permissions:
+      contents: read
+    env:
+      VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: node pnpm
+          cache: false
+
+      # Supabase-CLI aus dem Lockfile des Repos, Vercel-CLI aus tools/vercel (eigenes Lockfile)
+      - name: Werkzeuge in fester Version
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --dir tools/vercel install --frozen-lockfile --ignore-workspace
+
+      # Expand/Contract (Runbook release.md): Die laufende Version verträgt das neue Schema. Scheitert ein späterer
+      # Schritt, bleibt die Migration stehen – Korrektur per Forward-Fix (migration-backout.md).
+      - name: Migrationen und Edge Function
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+        run: |
+          pnpm exec supabase link --project-ref "$PROJECT_REF"
+          pnpm exec supabase db push
+          pnpm exec supabase functions deploy register-source --project-ref "$PROJECT_REF"
+
+      - name: Bauen und ohne Domain deployen
+        id: deploy
+        run: |
+          vercel=tools/vercel/node_modules/.bin/vercel
+          "$vercel" pull --yes --environment=production
+          "$vercel" build --prod
+          url=$("$vercel" deploy --prebuilt --prod --skip-domain)
+          echo "url=$url" >>"$GITHUB_OUTPUT"
+          echo "Deployment (noch ohne Produktiv-Traffic): $url" >>"$GITHUB_STEP_SUMMARY"
+
+      # Gate: Supabase erreichbar und Schlüssel gültig (api/health). Login, RLS und Chat prüft nur der lokale Smoke-Test.
+      - name: Gate Health
+        env:
+          URL: ${{ steps.deploy.outputs.url }}
+          BYPASS: ${{ secrets.VERCEL_BYPASS }}
+        run: |
+          for i in $(seq 1 10); do
+            if curl -fsS -H "x-vercel-protection-bypass: $BYPASS" "$URL/api/health" | jq -e '.status == "ok"' >/dev/null; then
+              echo "Gate Health: ok"; exit 0
+            fi
+            sleep 6
+          done
+          echo "::error::Gate Health gescheitert – nicht befördert, Produktiv-Traffic unverändert"
+          exit 1
+
+      - name: Befördern
+        env:
+          URL: ${{ steps.deploy.outputs.url }}
+        run: tools/vercel/node_modules/.bin/vercel promote "$URL" --yes
