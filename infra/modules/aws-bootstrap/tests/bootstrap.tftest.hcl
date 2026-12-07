@@ -46,10 +46,10 @@ run "oidc_vertrauen_exakt" {
 
   assert {
     condition = anytrue([for s in jsondecode(aws_iam_role_policy.plan_state.policy).Statement :
-      s.Effect == "Deny" && contains(s.Action, "s3:GetObject") && contains(s.Action, "s3:GetObjectVersion") &&
-      length(setsubtract([for r in ["dev", "prod", "log-archive"] : "${aws_s3_bucket.state.arn}/${r}/*"], s.Resource)) == 0
+      s.Effect == "Deny" && s.Action == ["s3:GetObject*"] && !can(s.Resource) &&
+      toset(s.NotResource) == toset(["${aws_s3_bucket.state.arn}/bootstrap/*", "${aws_s3_bucket.state.arn}/management/*"])
     ])
-    error_message = "Plan-Rolle darf die States von dev, prod und log-archive nicht lesen (auch keine alten Versionen)"
+    error_message = "Plan-Rolle liest Objekte nur in den States bootstrap und management (Freigabeliste)"
   }
 
   assert {

@@ -94,8 +94,9 @@ resource "aws_iam_openid_connect_provider" "github" {
 }
 
 locals {
-  # States mit Geheimnissen (Supabase-DB-Passwort, Vercel-Bypass-Secret) bzw. aus Member-Konten
-  states_mit_geheimnissen = ["dev", "prod", "log-archive"]
+  # States, die die Plan-Rolle lesen darf: ohne Geheimnisse und im Management-Konto. dev und prod enthalten das
+  # Supabase-DB-Passwort und das Vercel-Bypass-Secret; Member-Konten plant sie ohnehin nicht.
+  lesbare_states = ["bootstrap", "management"]
 
   # Wer die Rolle annehmen darf, legt allein der sub-Claim fest – exakt (StringEquals), nie mit Wildcards
   vertrauen = { for rolle, sub in {
@@ -120,8 +121,7 @@ locals {
 }
 
 # Plan: liest alles, schreibt nichts. Läuft mit -lock=false (kein Lockfile im Bucket nötig). Wer einen PR aus einem
-# Branch dieses Repos öffnet, kommt an die Rolle (ADR 0008) – deshalb liest sie nur die States ohne Geheimnisse
-# (bootstrap, management). dev, prod und log-archive plant sie ohnehin nicht (Member-Konten).
+# Branch dieses Repos öffnet, kommt an die Rolle (ADR 0008) – deshalb liest sie nur die States ohne Geheimnisse.
 resource "aws_iam_role" "plan" {
   name                 = "${var.name}-tofu-plan"
   assume_role_policy   = local.vertrauen.plan
@@ -145,11 +145,12 @@ resource "aws_iam_role_policy" "plan_state" {
         Resource = aws_kms_key.state.arn
       },
       {
-        # Ein expliziter Deny schlägt das Allow aus ReadOnlyAccess – auch für ältere Versionen (Versionierung an)
-        Sid      = "KeineWorkloadStates"
-        Effect   = "Deny"
-        Action   = ["s3:GetObject", "s3:GetObjectVersion"]
-        Resource = [for root in local.states_mit_geheimnissen : "${aws_s3_bucket.state.arn}/${root}/*"]
+        # Freigabeliste: Objekte lesen nur in den States ohne Geheimnisse. Ein expliziter Deny schlägt das Allow aus
+        # ReadOnlyAccess – für jeden anderen Pfad, jeden neuen Root, alte Versionen und andere Buckets im Konto.
+        Sid         = "NurStatesOhneGeheimnisse"
+        Effect      = "Deny"
+        Action      = ["s3:GetObject*"]
+        NotResource = [for root in local.lesbare_states : "${aws_s3_bucket.state.arn}/${root}/*"]
       },
     ]
   })
