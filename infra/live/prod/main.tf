@@ -62,6 +62,7 @@ module "umgebung" {
 
   umgebung                 = "prod"
   konto_id                 = var.konto_id
+  flow_logs                = var.flow_logs
   vpc_cidr                 = "10.20.0.0/16"
   hostname                 = var.hostname
   zone_name                = var.zone_name

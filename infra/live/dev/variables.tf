@@ -64,3 +64,9 @@ variable "alarm_email" {
   type    = string
   default = null
 }
+
+variable "flow_logs" {
+  description = "VPC-Flow-Logs anlegen. false nur für den Plan ohne Konto (beispiel.tfvars): Das Modul fragt die Konto-ID per API ab."
+  type        = bool
+  default     = true
+}

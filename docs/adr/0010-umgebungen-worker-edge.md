@@ -61,7 +61,7 @@ unterscheiden sich nur in Werten. Jede Umgebung hat ein eigenes Workload-Konto u
 - **Kein API-Aufruf im Plan:** Die Konto-ID kommt als Variable (`konto_id`), nicht per `aws_caller_identity`. Das AMI löst EC2 erst beim Start auf (`resolve:ssm:` auf Canonicals Parameter).
   - Neue Instanzen bekommen so das aktuelle Ubuntu.
   - Zwei Instanzen können verschiedene AMIs haben, bis der Instance Refresh sie angleicht.
-- **VPC-Flow-Logs fehlen noch.** Das Registry-Modul fragt dafür beim Plan die Konto-ID per API ab. Mit Konto ist es ein Schalter.
+- **VPC-Flow-Logs** (gesamter Verkehr nach CloudWatch, 90 Tage, AWS-verwaltete Verschlüsselung) sind Standard (`flow_logs = true`). Nur `beispiel.tfvars` schaltet sie für den Plan ohne Konto ab, weil das Registry-Modul die Konto-ID per API abfragt. Den Fall „aus“ belegt der Plan in CI, den Fall „an“ `tofu test` im Modul `umgebung`; Trivy prüft die Standard-Konfiguration, also mit Flow-Logs. Kosten: Ingest der Logs (rund 0,6 USD/GB) plus Speicher – bei wenigen Workern gering; günstiger wären S3 oder nur `REJECT`.
 - **Geheimnisse im State:** Das DB-Passwort des Supabase-Projekts verlangt der Provider. Es steht im State, der mit KMS verschlüsselt ist (ADR 0008).
 - **Apply über CI** ist für dev und prod nicht vorbereitet. Dafür bräuchte `infra.yml` je Umgebung eine Rolle im Workload-Konto und die Tokens für Cloudflare, Vercel und Supabase als Secrets. Bis dahin gilt das Runbook, und der Apply läuft mit dem Notfallzugang, weil der State im Management-Konto liegt.
 - **Erster Apply mit `worker_anzahl = 0`:** Die Parameter entstehen erst danach. Eine Gruppe ohne Parameter liefe sonst in eine Ersatzschleife.
@@ -70,4 +70,5 @@ unterscheiden sich nur in Werten. Jede Umgebung hat ein eigenes Workload-Konto u
 - **Nicht geprüft**, das zeigt erst ein echtes Konto:
   - ob die Root-CA von Supabase auch den Pooler signiert;
   - ob CloudWatch beim Verschlüsseln über SNS die Bedingung `aws:SourceAccount` erfüllt, sonst kämen Alarme still nicht an;
+  - ob Flow-Logs mit den Bedingungen `aws:SourceAccount`/`aws:SourceArn` in CloudWatch ankommen (sonst still `DeliverLogsErrorMessage`);
   - ob der Instance Refresh bei ungesunden neuen Instanzen wie dokumentiert scheitert und zurückrollt.
