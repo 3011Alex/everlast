@@ -83,6 +83,26 @@ den Faktor 12 kleiner. Die Plattform hätte also Reserve, das Modell nicht.
 - **Kubernetes** erst ab der Schwelle in [ADR 0001](adr/0001-plattform-ohne-kubernetes.md), etwa eigene
   GPU-Inferenz im Cluster mit KEDA auf die Queue-Tiefe.
 
+## Kosten (geschätzt)
+
+Grobe Monatskosten für dev und prod bei wenig Last, Listenpreise Stand 12/2026, ohne Gewähr. Nie angewendet, also
+nicht gemessen.
+
+| Posten | dev | prod | Anmerkung |
+|---|---|---|---|
+| NAT-Gateway | ~38 USD | ~38 USD | je Umgebung eins (ADR 0010), plus Datenverkehr |
+| Worker (t3.small) | ~17 USD (1) | ~34 USD (2) | |
+| KMS, CloudWatch, Flow-Logs | ~5 USD | ~10 USD | |
+| Supabase Pro + Compute | ~45 USD (beide) | | eine Organisation, zwei Projekte |
+| Vercel Pro | ~20 USD je Platz | | |
+| Cloudflare | 0 | 0 | nur DNS |
+| **Summe ohne Modell** | **~200 USD** | | |
+| Modell: GPU-Instanz 24/7 | | ~900 USD | z. B. eine kleine GPU-Instanz in eu-central-1 |
+| Modell: verwalteter Dienst | | nach Nutzung | z. B. Bedrock eu-central-1; bei wenig Last günstiger |
+
+Der größte Posten ist das Modell. Für wenige Nutzer ist ein verwalteter Dienst billiger als eine eigene GPU; der
+eigene Betrieb lohnt erst bei Dauerlast oder wenn Daten das Haus nicht verlassen dürfen.
+
 ## Selbst messen
 
 ```bash

@@ -74,6 +74,24 @@ write_files:
 
       [Install]
       WantedBy=timers.target
+  - path: /usr/local/sbin/cosign-installieren.sh
+    permissions: "0700"
+    content: |
+      #!/usr/bin/env bash
+      # cosign in derselben Version wie mise.toml (beim Bump beide ändern), Prüfsumme aus cosign_checksums.txt des Releases
+      set -euo pipefail
+      cd "$(mktemp -d)"
+      curl -fsSLo cosign-linux-amd64 https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64
+      echo "318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6  cosign-linux-amd64" | sha256sum -c --quiet
+      install -m 0755 cosign-linux-amd64 /usr/local/bin/cosign
+  - path: /usr/local/sbin/worker-signatur.sh
+    permissions: "0700"
+    content: |
+      #!/usr/bin/env bash
+      # Gate Signatur wie lokal (scripts/release-lib.sh): Nur ein Image, für das release.yml auf main eine
+      # SBOM-Attestation signiert hat, startet. Ohne Commit-Bindung – der Digest kommt fest aus den tfvars.
+      set -euo pipefail
+      /usr/local/bin/cosign verify-attestation --type cyclonedx         --certificate-identity https://github.com/3011Alex/everlast/.github/workflows/release.yml@refs/heads/main         --certificate-oidc-issuer https://token.actions.githubusercontent.com         ${worker_image} >/dev/null
   - path: /etc/systemd/system/everlast-worker.service
     content: |
       [Unit]
@@ -83,6 +101,9 @@ write_files:
       Wants=network-online.target
 
       [Service]
+      # cosign legt seinen TUF-Cache sonst unter $HOME ab, das eine Unit ohne User= nicht hat
+      Environment=TUF_ROOT=/var/lib/cosign
+      ExecStartPre=/usr/local/sbin/worker-signatur.sh
       ExecStartPre=/usr/local/sbin/worker-umgebung.sh
       ExecStartPre=-/usr/bin/docker rm -f everlast-worker
       # Gehärtet wie lokal (infra/modules/local-stack): nur lesbar, keine Capabilities, Grenzen
@@ -103,4 +124,4 @@ write_files:
 # Host verarbeitet so nie Jobs. Der Start selbst blockiert nicht: Fehlen Parameter, versucht es Restart=always weiter,
 # und die Gesundheitsmeldung ersetzt die Instanz erst nach Minuten.
 runcmd:
-  - [bash, -c, "if /usr/local/sbin/harden.sh && /usr/local/sbin/pruefen.sh; then systemctl daemon-reload && systemctl enable everlast-worker.service everlast-worker-gesundheit.timer && systemctl start --no-block everlast-worker.service everlast-worker-gesundheit.timer; else systemctl poweroff; fi"]
+  - [bash, -c, "if /usr/local/sbin/harden.sh && /usr/local/sbin/pruefen.sh && /usr/local/sbin/cosign-installieren.sh; then systemctl daemon-reload && systemctl enable everlast-worker.service everlast-worker-gesundheit.timer && systemctl start --no-block everlast-worker.service everlast-worker-gesundheit.timer; else systemctl poweroff; fi"]

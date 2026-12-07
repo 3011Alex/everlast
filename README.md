@@ -14,7 +14,8 @@ der Schwerpunkt liegt auf der Infrastruktur drumherum.
 - **Sicherheit** – RLS mit echten Nutzer-Tokens getestet, Trivy, Gitleaks, zizmor, Dependabot, signierte Images,
   gehärtete Container und Hosts
 - **Release-Gates und Blue/Green** mit Rollback; Canary als dokumentierte Option
-- **Skalierung** über zustandslose App-Instanzen und horizontal skalierende Worker an einer Postgres-Queue
+- **Skalierung** über zustandslose App-Instanzen und Worker an einer Postgres-Queue – horizontal skalierbar, die
+  Anzahl ist heute fest; Autoscaling nach Queue-Alter ist der nächste Schritt ([scaling.md](docs/scaling.md))
 
 ## Schnellstart
 
@@ -52,6 +53,19 @@ Freibrief; per cloud-init im Worker-Modul, fail-closed). CI wendet es auf frisch
 Wirkung mit `pruefen.sh`
 ([ADR 0009](docs/adr/0009-host-hardening.md)). Lokal nur auf einer Wegwerf-VM ausführen, nie auf dem eigenen Rechner.
 
+## Bewusst nicht gebaut
+
+Die Anzeige warnt vor Überoptimierung. Diese Dinge sind entschieden, aber absichtlich nicht umgesetzt:
+
+| Nicht gebaut | Warum | Ab wann |
+|---|---|---|
+| Kubernetes | Vercel, Supabase und eine Worker-Gruppe reichen; weniger Betrieb | eigene GPU-Inferenz ([ADR 0001](docs/adr/0001-plattform-ohne-kubernetes.md)) |
+| Apply gegen echte AWS-Konten | kein Konto, kein Budget, öffentliches Repo | erster Kunde ([ADR 0008](docs/adr/0008-cloud-nur-plan.md)) |
+| Canary | zu wenig Verkehr für aussagekräftige Vergleiche | messbarer Verkehr ([ADR 0004](docs/adr/0004-blue-green-und-canary.md)) |
+| Autoscaling der Worker | mehr Worker helfen erst mit schnellerem Modell (gemessen) | GPU-Inferenz ([scaling.md](docs/scaling.md)) |
+| Kontingente je Nutzer | bei einer Handvoll Nutzer kein Bedarf | ab etwa 100 Nutzern ([ADR 0005](docs/adr/0005-ingest.md)) |
+| Eigener GPU-Betrieb | lokales CPU-Modell zeigt den Ablauf; GPU kostet ~900 USD/Monat | echte Nutzer ([scaling.md](docs/scaling.md#kosten-geschätzt)) |
+
 ## Roadmap
 
 | Etappe | Inhalt | Stand |
@@ -73,7 +87,9 @@ Dokumentation: [Architektur](docs/architecture.md) · [Sicherheit](docs/security
 
 Dieses Projekt wurde mit [Claude Code](https://claude.com/claude-code) entwickelt. Arbeitsweise:
 
-- Jede Etappe ist ein Pull Request; ein unabhängiges Review (Mensch oder separater Agent) prüft den Diff.
+- Jede Etappe ist ein Pull Request; ein unabhängiges Review prüft den Diff. Die Reviews liefen durch separate
+  Agenten mit eigenem Kontext und sind deshalb nicht als GitHub-Reviews sichtbar; ihre Befunde stecken in den
+  Commits des jeweiligen PRs.
 - `main` ist geschützt: Änderungen nur per Pull Request mit grünen Pflicht-Checks.
 - Merge und – sobald es echte Umgebungen gibt – Apply entscheidet ein Mensch. Technisch durchsetzbar ist das nur,
   wenn Agenten mit einer eigenen Identität ohne Merge-Rechte arbeiten; in diesem Solo-Repo ist es eine Arbeitsregel.

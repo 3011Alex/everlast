@@ -108,7 +108,7 @@ run "haertung" {
   }
 
   assert {
-    condition     = strcontains(local.user_data, "if /usr/local/sbin/harden.sh && /usr/local/sbin/pruefen.sh; then") && strcontains(local.user_data, "else systemctl poweroff; fi")
+    condition     = strcontains(local.user_data, "if /usr/local/sbin/harden.sh && /usr/local/sbin/pruefen.sh && /usr/local/sbin/cosign-installieren.sh; then") && strcontains(local.user_data, "else systemctl poweroff; fi")
     error_message = "Worker startet erst nach Härtung und Prüfung, sonst fährt die Instanz herunter"
   }
 
@@ -126,6 +126,16 @@ run "haertung" {
   assert {
     condition     = strcontains(local.user_data, var.worker_image)
     error_message = "Worker startet genau das Image per Digest"
+  }
+
+  assert {
+    condition = (
+      strcontains(local.user_data, "ExecStartPre=/usr/local/sbin/worker-signatur.sh")
+      && strcontains(local.user_data, "cosign verify-attestation --type cyclonedx")
+      && strcontains(local.user_data, "--certificate-identity https://github.com/3011Alex/everlast/.github/workflows/release.yml@refs/heads/main")
+      && strcontains(local.user_data, "sha256sum -c")
+    )
+    error_message = "Worker startet nur mit gültiger Signatur aus release.yml auf main; cosign per Prüfsumme installiert"
   }
 }
 
