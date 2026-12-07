@@ -24,7 +24,8 @@ make rollback           # = scripts/rollback.sh
 
 ## Cloud (Vercel)
 
-Vorbereitet, nie geübt. Das vorherige Produktiv-Deployment bleibt bei Vercel erhalten:
+Vorbereitet, nie geübt. Das vorherige Produktiv-Deployment bleibt bei Vercel erhalten. Angemeldet über
+`VERCEL_TOKEN` (oder `vercel login`), im Projektordner nach `vercel link` bzw. mit `--scope <team>`:
 
 ```bash
 vercel rollback --yes              # zurück auf das vorherige Produktiv-Deployment (Instant Rollback)

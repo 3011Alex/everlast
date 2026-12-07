@@ -22,7 +22,10 @@ reicht nie: Wer klonen konnte, hat es. Nach jeder Notfall-Rotation ein Incident 
 | Supabase Publishable Key | Vercel-Umgebung | Browser, App | kein Geheimnis, RLS schützt |
 | Vercel Bypass-Secret | Vercel-Projekt, State, CI-Secret | Gate vor `vercel promote` | 90 Tage |
 | Sentry-DSN | Vercel-Umgebung (sensitive), SSM | App, Worker | bei Verdacht |
-| Provider-Tokens (Cloudflare, Vercel, Supabase) | Nur Umgebungsvariable der Person, die applied | `tofu apply` | kurz befristet ausstellen |
+| Provider-Tokens für `tofu apply` (Cloudflare, Vercel, Supabase) | Nur Umgebungsvariable der Person, die applied | `tofu apply` | kurz befristet ausstellen |
+| `VERCEL_TOKEN` | GitHub-Environment `dev` bzw. `prod` (Secret); auf das Team begrenzt, mit Ablaufdatum | `deploy.yml`: nur pull, deploy, promote – nicht im Build | 90 Tage |
+| `SUPABASE_ACCESS_TOKEN` | GitHub-Environment `dev` bzw. `prod` (Secret); persönliches Token, gilt für alle Projekte des Kontos | `deploy.yml`: Migrationen, Function | 90 Tage |
+| `SUPABASE_DB_PASSWORD`, `VERCEL_BYPASS` | GitHub-Environment `dev` bzw. `prod` (Secret), Kopie der Werte oben | `deploy.yml` | mit dem Original |
 | `TFVARS_*` | GitHub-Environment `aws-management` (Secrets) | `infra.yml` Apply | bei Änderung |
 | AWS-Zugriff | **keine Schlüssel**: OIDC-Rollen für CI, Identity Center für Menschen; SCP verbietet IAM-Access-Keys | – | – |
 | KMS-Schlüssel | AWS | State, Trail, Worker-Parameter | automatisch jährlich |

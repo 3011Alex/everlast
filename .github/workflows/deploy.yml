@@ -10,6 +10,8 @@ on:
     inputs:
       umgebung:
         description: Ziel-Umgebung
+        required: true
+        default: dev
         type: choice
         options: [dev, prod]
 
@@ -34,7 +36,6 @@ jobs:
     env:
       VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
       VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
-      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -63,13 +64,23 @@ jobs:
           pnpm exec supabase db push
           pnpm exec supabase functions deploy register-source --project-ref "$PROJECT_REF"
 
-      - name: Bauen und ohne Domain deployen
+      # Jede Umgebung hat ein eigenes Vercel-Projekt (everlast-<umgebung>); "production" ist dessen Produktionsziel.
+      # Das Token nur in den Schritten, die mit Vercel sprechen – nicht im Build, der fremden Code ausführt.
+      - name: Projekt-Einstellungen holen
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: tools/vercel/node_modules/.bin/vercel pull --yes --environment=production
+
+      - name: Bauen
+        run: tools/vercel/node_modules/.bin/vercel build --prod
+
+      - name: Ohne Domain deployen
         id: deploy
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
-          vercel=tools/vercel/node_modules/.bin/vercel
-          "$vercel" pull --yes --environment=production
-          "$vercel" build --prod
-          url=$("$vercel" deploy --prebuilt --prod --skip-domain)
+          url=$(tools/vercel/node_modules/.bin/vercel deploy --prebuilt --prod --skip-domain)
+          [[ $url =~ ^https://[a-z0-9.-]+\.vercel\.app$ ]] || { echo "::error::unerwartete Ausgabe von vercel deploy"; exit 1; }
           echo "url=$url" >>"$GITHUB_OUTPUT"
           echo "Deployment (noch ohne Produktiv-Traffic): $url" >>"$GITHUB_STEP_SUMMARY"
 
@@ -80,7 +91,7 @@ jobs:
           BYPASS: ${{ secrets.VERCEL_BYPASS }}
         run: |
           for i in $(seq 1 10); do
-            if curl -fsS -H "x-vercel-protection-bypass: $BYPASS" "$URL/api/health" | jq -e '.status == "ok"' >/dev/null; then
+            if curl -fsS --max-time 10 -H "x-vercel-protection-bypass: $BYPASS" "$URL/api/health" | jq -e '.status == "ok"' >/dev/null; then
               echo "Gate Health: ok"; exit 0
             fi
             sleep 6
@@ -91,4 +102,5 @@ jobs:
       - name: Befördern
         env:
           URL: ${{ steps.deploy.outputs.url }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: tools/vercel/node_modules/.bin/vercel promote "$URL" --yes
