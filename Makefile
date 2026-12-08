@@ -21,6 +21,10 @@ scan: ## Sicherheits-Scans wie in CI (Secrets, Abhängigkeiten, Fehlkonfiguratio
 
 db-up: ## Lokale Supabase starten (wendet alle Migrationen an)
 	pnpm exec supabase start -x $(SUPABASE_EXCLUDE)
+# Die CLI legt die Edge Runtime als einzigen Dienst ohne Restart-Policy an: Nach einem Docker-Neustart fehlt sie
+# sonst, und „supabase start“ meldet trotzdem „already running“. Policy nachziehen und den Container starten.
+	docker update --restart unless-stopped supabase_edge_runtime_everlast >/dev/null
+	docker start supabase_edge_runtime_everlast >/dev/null
 
 db-down: ## Lokale Supabase stoppen
 	pnpm exec supabase stop
