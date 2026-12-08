@@ -86,6 +86,14 @@ Zitate zu prüfen; die App zeigt dafür die Fundstelle.
   ebenfalls nutzen. Quelltexte und Fragen gehen im Klartext dorthin. Für echte Daten gehört davor TLS mit
   Authentifizierung oder ein privates Netz. Adresse und Topologie stehen nur in gitignorierten Dateien.
 
+## Bewusst hingenommen
+
+- **Alerts in `tools/vercel`:** Die gepinnte Vercel-CLI bringt transitiv alte Versionen von `tar`, `undici`,
+  `glob`, `minimatch` u. a. mit; auch die neueste CLI ändert daran nichts, Overrides wären Major-Sprünge ohne
+  Testmöglichkeit. Die CLI läuft nur im (inaktiven) `deploy.yml` auf eigenem Code und entpackt keine fremden
+  Archive. Die Dependabot-Alerts sind daher als „tolerable risk“ geschlossen. Neu prüfen, sobald `deploy.yml`
+  aktiv wird oder Vercel die Abhängigkeiten anhebt (Dependabot beobachtet `tools/vercel` weiter).
+
 ## Offen
 
 - Parser unter eigener UID oder in eigenem Container ohne Netz (ADR 0005, nächster Schritt).
