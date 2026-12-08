@@ -12,7 +12,7 @@ COPY apps/worker apps/worker
 RUN pnpm --filter @everlast/worker deploy --prod /out
 
 # Laufzeit: distroless (keine Shell, kein Paketmanager), Nutzer nonroot; Dateien gehören root und sind nur lesbar
-FROM gcr.io/distroless/nodejs26-debian13@sha256:8a1239acd648b2617d9efeef678e01ab92374afb0996f80458d2ed9175d2dedf
+FROM gcr.io/distroless/nodejs26-debian13@sha256:f85ef9442fcc1358b379e2dd37e1514e08f02cf3df92bb3f87be946c05507b0b
 ARG REVISION=unbekannt
 LABEL org.opencontainers.image.source="https://github.com/3011Alex/everlast" \
       org.opencontainers.image.revision="${REVISION}"

@@ -102,10 +102,11 @@ Bestehende Migrationen ändern ist verboten (CI-Check `migrations-append-only.sh
   Release bringt die DSN in die neue Farbe – durch Gate 2, mit Rollback.
 - Ollama-Image (wie Caddy per Digest gepinnt, `ollama_image` in `infra/modules/local-stack/variables.tf`) und die
   erwarteten Modell-IDs (`llm-standard.json`) aktualisiert Dependabot nicht – bewusst von Hand.
-- Nach einem Neustart von Docker (z. B. wenn WSL die Distribution im Leerlauf beendet) fehlt die Edge Runtime der
-  lokalen Supabase – ihr Container hat keine Restart-Policy. Symptom: Upload und Smoke-Test scheitern mit 503.
-  Abhilfe: `pnpm exec supabase stop && make db-up`, danach `make up`.
-- Dasselbe Symptom (Upload scheitert, Log der Edge Runtime: „failed to determine entrypoint“) nach einem
+- Fehlt die Edge Runtime der lokalen Supabase, scheitern Upload und Smoke-Test mit 503, und `/api/health` meldet
+  503 (Gate 1 greift). Häufigste Ursache: ein Neustart von Docker (z. B. wenn WSL die Distribution im Leerlauf
+  beendet) – die CLI legt ihren Container ohne Restart-Policy an. Nur `make db-up` setzt die Policy nach und startet
+  ihn; nach einem direkten `supabase start` fehlt sie wieder.
+- Upload scheitert ebenso (Log der Edge Runtime: „failed to determine entrypoint“) nach einem
   Branch-Wechsel, der `supabase/functions` neu anlegt: Der Bind-Mount zeigt noch auf das alte Verzeichnis.
   Abhilfe: `docker restart supabase_edge_runtime_everlast`.
 
