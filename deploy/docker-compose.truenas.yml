@@ -25,7 +25,8 @@ services:
   # Konfiguration (Caddyfile, Router der Edge Runtime, Edge Function, Migrationen) aus dem öffentlichen Repo, auf
   # genau dem Commit der Images. Die übrigen Dienste binden sie nur lesend ein; kein Schreibzugriff aufs NAS nötig.
   konfig:
-    image: alpine/git:v2.54.0
+    # Docker-Hub-Images über Googles Spiegel (auch caddy): sonst läuft das NAS ins anonyme Pull-Limit von Docker Hub
+    image: mirror.gcr.io/alpine/git:v2.54.0@sha256:6a1fdb962814ca11508ca8d1bab94375b5b7ac4e4a9a40981c29fc32c02f095d
     entrypoint: ["/bin/sh", "-ec"]
     command:
       - |
@@ -256,7 +257,7 @@ services:
   # Eingang (Host-Port 3015), Supabase-API (:8000, nur intern) und Ausgang zum Sprachmodell (:11434, Allowlist)
   caddy:
     <<: *haertung
-    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    image: mirror.gcr.io/library/caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     command: ["caddy", "run", "--config", "/konfig/repo/deploy/caddy/Caddyfile", "--adapter", "caddyfile"]
     user: "65534:65534"
     environment:
