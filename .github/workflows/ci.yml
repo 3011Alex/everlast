@@ -98,3 +98,21 @@ jobs:
             echo "── $c"; docker logs --tail 50 "$c" 2>&1 || true
           done
           bash scripts/tofu.sh plan -input=false -no-color || true
+
+  live-aufbau:
+    name: Live-Aufbau (TrueNAS-Compose mit Test-Schlüsseln, Smoke, Abschottung)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: node
+      - name: Compose-Datei bauen, starten, Smoke-Test, Abschottung, Neustart
+        run: make live-test

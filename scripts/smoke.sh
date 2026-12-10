@@ -9,8 +9,15 @@ cd "$(dirname "$0")/.."
 source scripts/release-lib.sh
 basis="${1:?Basis-URL angeben, z. B. http://notebook.localhost}"
 
-# Testnutzer über die Admin-API der LOKALEN Supabase (Demo-Schlüssel, nie gegen eine echte Umgebung)
-eval "$(bash scripts/supabase-env.sh)"
+# Testnutzer über die Admin-API der LOKALEN Supabase (Demo-Schlüssel, nie gegen eine echte Umgebung). Gegen den
+# nachgebauten Live-Aufbau (scripts/live-test.sh) kommen URL und Schlüssel aus SMOKE_SUPABASE_*.
+if [ -n "${SMOKE_SUPABASE_URL:-}" ]; then
+  SUPABASE_URL=$SMOKE_SUPABASE_URL SUPABASE_SECRET_KEY=${SMOKE_SUPABASE_SECRET_KEY:?}
+else
+  eval "$(bash scripts/supabase-env.sh)"
+fi
+# Mit dem Fake-LLM sind Antworten deterministisch – dann auch Inhalte prüfen
+fake_llm() { [ "${SMOKE_FAKE_LLM:-}" = 1 ] || grep -q everlast-fake-llm "$LIVE/llm.auto.tfvars.json" 2>/dev/null; }
 [[ "$SUPABASE_URL" =~ ^http://(127\.0\.0\.1|localhost): ]] || fehler "smoke.sh arbeitet nur gegen die lokale Supabase"
 tmp=$(mktemp -d)
 nutzer_id=""
@@ -95,19 +102,23 @@ erwarte "$(curl_lokal -sS -o /dev/null -w '%{http_code}' -H 'Content-Type: appli
 erwarte "$(chat -H 'Origin: http://fremde-seite.example' -d "$frage")" 403 "Chat von fremder Herkunft (CSRF)"
 erwarte "$(chat -d "$(jq -n --arg n "$(cat /proc/sys/kernel/random/uuid)" '{notebook_id: $n, frage: "x"}')")" 404 \
   "Chat mit unbekanntem Notebook"
-# Session läuft in 200 s ab: Der Proxy erneuert erst 90 s vorher, die Chat-Route schon 5 min vorher – sie muss das
-# Cookie VOR dem Stream erneuern (danach ließe es sich nicht mehr setzen)
+# Session läuft in 200 s ab: Der Proxy erneuert erst 90 s vorher, die Chat-Route schon Laufzeit + 1 min vorher
+# (mindestens 240 s) – sie muss das Cookie VOR dem Stream erneuern (danach ließe es sich nicht mehr setzen)
 node scripts/session-ablaufen.mjs bald "$tmp/jar"
 erwarte "$(chat -d "$frage")" 200 "Chat"
 node scripts/session-ablaufen.mjs pruefen "$tmp/jar" 300 || fehler "Smoke: Chat hat die bald ablaufende Session nicht erneuert"
 grep -q '^event: delta' "$tmp/chat" && grep -q '^event: fertig' "$tmp/chat" \
   || fehler "Smoke: Chat-Antwort unvollständig ($(grep -o '^event: [a-z]*' "$tmp/chat" | sort | uniq -c | tr -s ' \n' ' '))"
-if grep -q everlast-fake-llm "$LIVE/llm.auto.tfvars.json" 2>/dev/null; then
+if fake_llm; then
   grep -A1 '^event: quellen' "$tmp/chat" | grep -q "\"source_id\":\"$quelle_id\"" || fehler "Smoke: Antwort zitiert die Quelle nicht"
+fi
+# Fake-LLM mit Verzögerung (scripts/live-test.sh): Vor dem ersten Wort muss der Hinweis „wartet“ gekommen sein
+if [ "${SMOKE_ERWARTE_WARTET:-}" = 1 ]; then
+  grep -m1 -E '^event: (wartet|delta)' "$tmp/chat" | grep -q wartet || fehler "Smoke: kein Hinweis „wartet“ vor der Antwort"
 fi
 erwarte "$(anfrage "$basis/notebooks/$notebook_id")" "200 " "Notebook mit Verlauf"
 grep -q 'data-rolle="assistant"' "$tmp/body" || fehler "Smoke: Antwort nicht im Verlauf gespeichert"
-if grep -q everlast-fake-llm "$LIVE/llm.auto.tfvars.json" 2>/dev/null; then
+if fake_llm; then
   grep -q "<blockquote>$kennung:" "$tmp/body" || fehler "Smoke: Zitat ohne Auszug des zitierten Abschnitts"
 fi
 
@@ -124,7 +135,7 @@ praes="$basis/notebooks/$notebook_id/praesentation"
 erwarte "$(anfrage -H 'Origin: http://fremde-seite.example' -X POST "$praes/erstellen")" "403 " \
   "Präsentation von fremder Herkunft (CSRF)"
 erwarte "$(anfrage -X POST "$praes/erstellen")" "303 $praes" "Präsentation anfordern"
-if grep -q everlast-fake-llm "$LIVE/llm.auto.tfvars.json" 2>/dev/null; then
+if fake_llm; then
   for _ in $(seq 1 60); do
     anfrage "$praes" >/dev/null
     grep -q 'data-praesentation="\(ready\|failed\)"' "$tmp/body" && break

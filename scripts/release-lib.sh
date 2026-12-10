@@ -2,8 +2,9 @@
 
 LIVE=infra/live/local
 STAND="$LIVE/release.auto.tfvars.json" # gitignored; damit `make up` den Release-Stand nicht zurückdreht
-# Caddy lauscht auf 127.0.0.1:8080 (nicht 80: kein Konflikt mit lokalen Webservern wie IIS unter Windows)
-HTTP_PORT=8080
+# Caddy lauscht auf 127.0.0.1:8080 (nicht 80: kein Konflikt mit lokalen Webservern wie IIS unter Windows).
+# Anderer Port nur für smoke.sh gegen den nachgebauten Live-Aufbau (scripts/live-test.sh).
+HTTP_PORT=${HTTP_PORT:-8080}
 
 schritt() { echo "── $*"; }
 fehler() { echo "FEHLER: $1" >&2; exit "${2:-1}"; }

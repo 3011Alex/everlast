@@ -1,0 +1,289 @@
+# Everlast live – TrueNAS Custom App „everlast“ (https://everlast.auresmedia.de)
+# TrueNAS: Apps → Discover Apps → Custom App → Install via YAML → diesen Inhalt einfügen, Platzhalter ersetzen.
+# Ablauf und Prüfungen: deploy/DEPLOY.md. Schlüssel erzeugen: bash deploy/schluessel.sh (Ausgabe nur ins Terminal).
+#
+#   Browser ─HTTPS─> Cloudflare ─geteilter Tunnel─> NAS:3015 ─> caddy :8080 ─> web
+#   Netz „intern“ (internal: kein LAN, kein Internet):
+#     web, worker ─> caddy :8000 (Supabase-API, statt Kong) ─> auth, rest, storage, functions ─> db
+#     web, worker ─> caddy :11434 (nur Inferenz und Modell-Liste) ─LAN─> Ampel (Warteschlange vor Ollama)
+#   Internet brauchen nur die Einmal-Dienste konfig (Konfiguration aus dem öffentlichen Repo) und functions-bundle
+#   (Edge Function samt supabase-js als eszip); sie haben keine Geheimnisse.
+#
+# Live gegenüber dem Repo: kein Blue/Green (ein Commit, Update = alle PASTE_COMMIT ersetzen + app.update),
+# Supabase self-hosted statt Cloud, eigene Schlüssel statt der lokalen Demo-Schlüssel, keine Ports außer 3015.
+# Platzhalter: PASTE_COMMIT (überall derselbe Commit von main, nach grünem release.yml), PASTE_* aus schluessel.sh,
+# PASTE_LLM_ZIEL (Ampel im LAN, nie im Repo).
+
+x-haertung: &haertung
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  # Konfiguration (Caddyfile, Router der Edge Runtime, Edge Function, Migrationen) aus dem öffentlichen Repo, auf
+  # genau dem Commit der Images. Die übrigen Dienste binden sie nur lesend ein; kein Schreibzugriff aufs NAS nötig.
+  konfig:
+    image: alpine/git:v2.54.0
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        # Schon da (Neustart, NAS-Reboot): nicht neu laden – so startet die App auch, wenn GitHub nicht erreichbar ist
+        [ "$$(cat /konfig/commit 2>/dev/null)" = "$$KONFIG_COMMIT" ] && exit 0
+        rm -rf /konfig/neu && git init -q /konfig/neu && cd /konfig/neu
+        git fetch -q --depth 1 https://github.com/3011Alex/everlast "$$KONFIG_COMMIT"
+        git -c advice.detachedHead=false checkout -q FETCH_HEAD
+        [ "$$(git rev-parse HEAD)" = "$$KONFIG_COMMIT" ] || { echo "KONFIG_COMMIT muss der volle Commit-Hash sein"; exit 1; }
+        rm -rf /konfig/repo && mv /konfig/neu /konfig/repo && echo "$$KONFIG_COMMIT" >/konfig/commit
+        echo "Konfiguration: $$KONFIG_COMMIT"
+    environment:
+      KONFIG_COMMIT: "PASTE_COMMIT"
+    volumes: [konfig:/konfig]
+    networks: [aussen]
+    restart: "no"
+
+  db:
+    <<: *haertung
+    image: public.ecr.aws/supabase/postgres:17.12.0.006
+    command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf", "-c", "log_min_messages=fatal"]
+    environment:
+      POSTGRES_HOST: /var/run/postgresql
+      PGPORT: "5432"
+      POSTGRES_PORT: "5432"
+      PGDATABASE: postgres
+      POSTGRES_DB: postgres
+      POSTGRES_PASSWORD: "PASTE_POSTGRES_PASSWORD"
+      JWT_SECRET: "PASTE_JWT_SECRET"
+      JWT_EXP: "3600"
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-h", "localhost"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [intern]
+    deploy: { resources: { limits: { memory: 1G } } }
+
+  # Passwörter der Supabase-Dienstrollen (einmalig je Start, idempotent)
+  db-rollen:
+    image: public.ecr.aws/supabase/postgres:17.12.0.006
+    entrypoint: ["sh", "/konfig/repo/deploy/db-rollen.sh"]
+    environment:
+      PGHOST: db
+      POSTGRES_PASSWORD: "PASTE_POSTGRES_PASSWORD"
+    volumes: [konfig:/konfig:ro]
+    depends_on:
+      db: { condition: service_healthy }
+      konfig: { condition: service_completed_successfully }
+    networks: [intern]
+    restart: "no"
+
+  auth:
+    <<: *haertung
+    image: public.ecr.aws/supabase/gotrue:v2.199.0
+    environment:
+      GOTRUE_API_HOST: 0.0.0.0
+      GOTRUE_API_PORT: "9999"
+      API_EXTERNAL_URL: https://everlast.auresmedia.de
+      GOTRUE_SITE_URL: https://everlast.auresmedia.de
+      GOTRUE_DB_DRIVER: postgres
+      GOTRUE_DB_DATABASE_URL: "postgres://supabase_auth_admin:PASTE_POSTGRES_PASSWORD@db:5432/postgres"
+      GOTRUE_JWT_SECRET: "PASTE_JWT_SECRET"
+      GOTRUE_JWT_EXP: "3600"
+      GOTRUE_JWT_AUD: authenticated
+      GOTRUE_JWT_ADMIN_ROLES: service_role
+      GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
+      # Keine Registrierung: Konten legt nur der Betreiber über die Admin-API an (DEPLOY.md)
+      GOTRUE_DISABLE_SIGNUP: "true"
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
+      GOTRUE_MAILER_AUTOCONFIRM: "true"
+      GOTRUE_EXTERNAL_PHONE_ENABLED: "false"
+      GOTRUE_EXTERNAL_ANONYMOUS_USERS_ENABLED: "false"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9999/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    depends_on:
+      db-rollen: { condition: service_completed_successfully }
+    networks: [intern]
+
+  rest:
+    <<: *haertung
+    image: public.ecr.aws/supabase/postgrest:v16.6
+    environment:
+      PGRST_DB_URI: "postgres://authenticator:PASTE_POSTGRES_PASSWORD@db:5432/postgres"
+      PGRST_DB_SCHEMAS: public
+      PGRST_DB_EXTRA_SEARCH_PATH: public,extensions
+      PGRST_DB_ANON_ROLE: anon
+      PGRST_DB_MAX_ROWS: "1000"
+      PGRST_DB_USE_LEGACY_GUCS: "false"
+      PGRST_JWT_SECRET: "PASTE_JWT_SECRET"
+    depends_on:
+      db-rollen: { condition: service_completed_successfully }
+    networks: [intern]
+
+  storage:
+    <<: *haertung
+    image: public.ecr.aws/supabase/storage-api:v1.103.0
+    environment:
+      ANON_KEY: "PASTE_ANON_KEY"
+      SERVICE_KEY: "PASTE_SERVICE_ROLE_KEY"
+      POSTGREST_URL: http://rest:3000
+      AUTH_JWT_SECRET: "PASTE_JWT_SECRET"
+      PGRST_JWT_SECRET: "PASTE_JWT_SECRET"
+      DATABASE_URL: "postgres://supabase_storage_admin:PASTE_POSTGRES_PASSWORD@db:5432/postgres"
+      FILE_SIZE_LIMIT: "52428800"
+      STORAGE_BACKEND: file
+      FILE_STORAGE_BACKEND_PATH: /var/lib/storage
+      TENANT_ID: stub
+      REGION: stub
+      GLOBAL_S3_BUCKET: stub
+      ENABLE_IMAGE_TRANSFORMATION: "false"
+    volumes: [storage:/var/lib/storage]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:5000/status"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    depends_on:
+      db-rollen: { condition: service_completed_successfully }
+      rest: { condition: service_started }
+    networks: [intern]
+
+  # Edge Function samt Abhängigkeiten (supabase-js von npm) als eszip bündeln – mit Internet, aber ohne Geheimnisse.
+  # Die Edge Runtime selbst braucht dann kein Internet (sie hält den Service-Role-Key).
+  functions-bundle:
+    image: public.ecr.aws/supabase/edge-runtime:v1.80.0
+    working_dir: /konfig/repo/supabase/functions/register-source
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        # Schon gebündelt für diesen Stand (Neustart, NAS-Reboot): nichts tun – so startet die App auch ohne npm
+        [ -s /bundle/register-source.eszip ] && [ "$$(cat /bundle/stand 2>/dev/null)" = "$$(cat /konfig/commit 2>/dev/null)" ] && exit 0
+        edge-runtime bundle --entrypoint /konfig/repo/supabase/functions/register-source/index.ts --output /bundle/neu.eszip
+        # Umbenennen statt Überschreiben: Ein noch laufender alter Router liest nie eine halbe Datei
+        mv -f /bundle/neu.eszip /bundle/register-source.eszip
+        cat /konfig/commit >/bundle/stand 2>/dev/null || true
+    volumes: [konfig:/konfig:ro, bundle:/bundle]
+    depends_on:
+      konfig: { condition: service_completed_successfully }
+    networks: [aussen]
+    restart: "no"
+
+  # Edge Runtime mit eigenem Router (deploy/edge-main): reicht nur register-source an die Edge Function weiter
+  functions:
+    <<: *haertung
+    image: public.ecr.aws/supabase/edge-runtime:v1.80.0
+    command: ["start", "--main-service", "/konfig/repo/deploy/edge-main"]
+    environment:
+      SUPABASE_URL: http://api:8000
+      SUPABASE_ANON_KEY: "PASTE_ANON_KEY"
+      SUPABASE_SERVICE_ROLE_KEY: "PASTE_SERVICE_ROLE_KEY"
+      # Nur damit Compose den Dienst beim Commit-Wechsel neu anlegt (sonst liefe der alte Router weiter)
+      KONFIG_COMMIT: "PASTE_COMMIT"
+    volumes: [konfig:/konfig:ro, bundle:/bundle:ro]
+    depends_on:
+      functions-bundle: { condition: service_completed_successfully }
+    networks: [intern]
+
+  # Spielt supabase/migrations ein (Stand in supabase_migrations wie die Supabase-CLI) und setzt das Passwort des
+  # Workers als SCRAM-Hash. web und worker starten erst danach.
+  migrate:
+    image: public.ecr.aws/supabase/postgres:17.12.0.006
+    entrypoint: ["sh", "/konfig/repo/deploy/migrate.sh"]
+    environment:
+      PGHOST: db
+      POSTGRES_PASSWORD: "PASTE_POSTGRES_PASSWORD"
+      WORKER_DB_SCRAM: "PASTE_WORKER_DB_SCRAM"
+    volumes: [konfig:/konfig:ro]
+    depends_on:
+      auth: { condition: service_healthy }
+      storage: { condition: service_healthy }
+    networks: [intern]
+    restart: "no"
+
+  web:
+    <<: *haertung
+    image: ghcr.io/3011alex/everlast-web:PASTE_COMMIT
+    environment:
+      APP_COLOR: live
+      APP_VERSION: "PASTE_COMMIT"
+      SUPABASE_URL: http://api:8000
+      SUPABASE_PUBLISHABLE_KEY: "PASTE_ANON_KEY"
+      LLM_BASE_URL: http://llm:11434
+      EMBED_BASE_URL: http://llm:11434
+      CHAT_MODEL: gemma4:31b
+      EMBED_MODEL: bge-m3
+      # Fragen dürfen in der Warteschlange des GPU-Servers warten (Standard 180 s)
+      CHAT_LAUFZEIT_S: "900"
+    read_only: true
+    cap_drop: [ALL]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+      - /app/apps/web/.next/cache:rw,noexec,nosuid,size=64m
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    networks: [intern]
+    deploy: { resources: { limits: { memory: 512M } } }
+
+  worker:
+    <<: *haertung
+    image: ghcr.io/3011alex/everlast-worker:PASTE_COMMIT
+    environment:
+      PGHOST: db
+      PGPORT: "5432"
+      PGDATABASE: postgres
+      PGUSER: ingest_worker
+      PGPASSWORD: "PASTE_WORKER_DB_PASSWORD"
+      LLM_BASE_URL: http://llm:11434
+      EMBED_MODEL: bge-m3
+      CHAT_MODEL: gemma4:31b
+      STORAGE_ORIGIN: http://api:8000
+      # Die Zeit in der Warteschlange des GPU-Servers zählt mit (Standard 15 min)
+      PRAES_ZEITLIMIT_MIN: "30"
+    stop_grace_period: 10s
+    read_only: true
+    cap_drop: [ALL]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    networks: [intern]
+    deploy: { resources: { limits: { memory: 768M } } }
+
+  # Eingang (Host-Port 3015), Supabase-API (:8000, nur intern) und Ausgang zum Sprachmodell (:11434, Allowlist)
+  caddy:
+    <<: *haertung
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    command: ["caddy", "run", "--config", "/konfig/repo/deploy/caddy/Caddyfile", "--adapter", "caddyfile"]
+    user: "65534:65534"
+    environment:
+      LLM_ZIEL: "PASTE_LLM_ZIEL"
+      # Nur damit Compose den Dienst beim Commit-Wechsel neu anlegt (sonst bliebe das alte Caddyfile geladen)
+      KONFIG_COMMIT: "PASTE_COMMIT"
+    ports: ["3015:8080"]
+    volumes: [konfig:/konfig:ro]
+    read_only: true
+    cap_drop: [ALL]
+    tmpfs:
+      - /data:rw,noexec,nosuid,size=16m,uid=65534,gid=65534
+      - /config:rw,noexec,nosuid,size=16m,uid=65534,gid=65534
+    depends_on:
+      konfig: { condition: service_completed_successfully }
+    networks:
+      intern: { aliases: [api, llm] }
+      aussen: {}
+    deploy: { resources: { limits: { memory: 128M } } }
+
+networks:
+  intern:
+    internal: true
+  aussen: {}
+
+volumes:
+  konfig: {}
+  bundle: {}
+  db: {}
+  storage: {}

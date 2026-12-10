@@ -1,15 +1,19 @@
 import { fehlerMelden } from '@everlast/sentry';
-import { K, MAX_FRAGE, NUM_CTX, NUM_PREDICT, ollamaText, promptBauen, VERLAUF, zitateAuswerten } from '../../../lib/chat.js';
+import {
+  K, laufzeitMs, MAX_FRAGE, mussErneuern, NUM_CTX, NUM_PREDICT, ollamaText, promptBauen, VERLAUF, WARTEN_MS, zitateAuswerten,
+} from '../../../lib/chat.js';
+import { llmAnfrage } from '../../../lib/llm.js';
 import { sse } from '../../../lib/sse.js';
 import { fremdeHerkunft, supabase, UUID } from '../../../lib/supabase.js';
 
 // Chat mit den Quellen eines Notebooks (RAG): Frage einbetten → ähnlichste Abschnitte (match_chunks, RLS) →
 // Antwort des Sprachmodells als Server-Sent Events. Alles läuft mit dem Token des Nutzers; gespeichert werden
-// Frage und Antwort nur, wenn die Antwort vollständig ist. Ereignisse: delta {text}, quellen [...], fertig {}, fehler {meldung}.
+// Frage und Antwort nur, wenn die Antwort vollständig ist. Ereignisse: delta {text}, quellen [...], fertig {}, fehler {meldung},
+// wartet {} (nach WARTEN_MS noch kein erstes Wort).
 export const dynamic = 'force-dynamic';
 
 const MAX_KOERPER = 8 * 1024;
-const LAUFZEIT_MS = 180_000;
+const LAUFZEIT_MS = laufzeitMs(process.env.CHAT_LAUFZEIT_S);
 const KEINE_QUELLEN = 'Dieses Notebook hat noch keine verarbeiteten Quellen. Lade zuerst eine Quelle hoch.';
 
 // Ollama auf der CPU arbeitet ohnehin nacheinander: je Instanz ein Stream pro Nutzer und zwei insgesamt (Näherung,
@@ -33,14 +37,11 @@ async function koerperLesen(request) {
 }
 
 // Embedding mit genau dem Modell und Server, mit dem der Worker die Abschnitte eingebettet hat (EMBED_*: für beide
-// Farben gleich, vom Stack gesetzt – nicht blue/green, sonst verglichen Frage und Abschnitte verschiedene Modelle)
+// Farben gleich, vom Stack gesetzt – nicht blue/green, sonst verglichen Frage und Abschnitte verschiedene Modelle).
+// Auf der CPU wie im Worker (num_gpu 0): klein genug, und eine GPU-Warteschlange davor lässt es gleich durch.
 async function einbetten(frage, signal) {
-  const res = await fetch(`${process.env.EMBED_BASE_URL}/api/embed`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model: process.env.EMBED_MODEL, input: [frage] }),
-    signal,
-  });
+  const res = await llmAnfrage(`${process.env.EMBED_BASE_URL}/api/embed`,
+    { model: process.env.EMBED_MODEL, input: [frage], options: { num_gpu: 0 } }, signal);
   if (!res.ok) throw new Error(`Embedding: HTTP ${res.status}`);
   const vektor = (await res.json()).embeddings?.[0];
   if (vektor?.length !== 1024) throw new Error('Embedding: unerwartete Dimension');
@@ -77,7 +78,7 @@ export async function POST(request) {
   // keine Cookies mehr setzen, und das rotierte Refresh-Token ginge verloren (Abmeldung). Deshalb jetzt erneuern.
   try {
     const { data: { session } } = await sb.auth.getSession();
-    if (session && session.expires_at * 1000 - Date.now() < 5 * 60_000) {
+    if (session && mussErneuern(session.expires_at, LAUFZEIT_MS)) {
       const { error } = await sb.auth.refreshSession();
       if (error) throw error;
     }
@@ -104,6 +105,8 @@ export async function POST(request) {
       };
       // Bis das erste Token kommt, kann ein Modell auf der CPU lange rechnen: Kommentar hält die Verbindung offen
       const ping = setInterval(() => senden(': ping\n\n'), 15_000);
+      // Läuft ab der Frage, nicht erst ab dem Modellaufruf: Auch Embedding und Suche zählen zur gefühlten Wartezeit
+      const warten = setTimeout(() => senden(sse('wartet', {})), WARTEN_MS);
       const beginn = new Date();
       try {
         // Verlauf VOR dem Speichern der neuen Frage laden (sonst stünde sie doppelt im Prompt)
@@ -122,25 +125,22 @@ export async function POST(request) {
         const titel = new Map();
         if (treffer.length === 0) {
           antwort = KEINE_QUELLEN;
+          clearTimeout(warten);
           senden(sse('delta', { text: antwort }));
         } else {
           const ids = [...new Set(treffer.map((t) => t.source_id))];
           const { data: quellen } = await sb.from('sources').select('id, title').in('id', ids).abortSignal(abbruch.signal);
           for (const q of quellen ?? []) titel.set(q.id, q.title);
-          const res = await fetch(`${process.env.LLM_BASE_URL}/api/chat`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              model: process.env.CHAT_MODEL,
-              messages: promptBauen({ frage, treffer, titel, verlauf }),
-              stream: true,
-              think: false,
-              options: { temperature: 0.2, num_ctx: NUM_CTX, num_predict: NUM_PREDICT },
-            }),
-            signal: abbruch.signal,
-          });
+          const res = await llmAnfrage(`${process.env.LLM_BASE_URL}/api/chat`, {
+            model: process.env.CHAT_MODEL,
+            messages: promptBauen({ frage, treffer, titel, verlauf }),
+            stream: true,
+            think: false,
+            options: { temperature: 0.2, num_ctx: NUM_CTX, num_predict: NUM_PREDICT },
+          }, abbruch.signal);
           if (!res.ok) throw new Error(`LLM: HTTP ${res.status}`);
           for await (const stueck of ollamaText(res.body)) {
+            clearTimeout(warten);
             antwort += stueck;
             senden(sse('delta', { text: stueck }));
           }
@@ -165,6 +165,7 @@ export async function POST(request) {
         senden(sse('fehler', { meldung: abbruch.signal.aborted ? 'Zeitlimit überschritten' : 'Antwort nicht möglich' }));
       } finally {
         clearInterval(ping);
+        clearTimeout(warten);
         clearTimeout(zeit);
         laufend.delete(user.id);
         try {

@@ -88,6 +88,7 @@ input[type=file]::file-selector-button {
 
 .inhalt { flex: 1; width: 100%; max-width: 80rem; margin: 0 auto; padding: 1.75rem; display: flex; flex-direction: column; gap: 1.25rem; }
 .meldung { padding: .75rem 1rem; border: 1px solid var(--fehler-linie); border-radius: var(--radius); background: var(--fehler-grund); color: var(--fehler-text); }
+.warte-hinweis { padding: .75rem 1rem; border-radius: var(--radius); background: var(--arbeit-grund); color: var(--arbeit-text); }
 .leer { color: var(--text-leise); }
 
 /* Anmelden */
