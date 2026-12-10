@@ -156,7 +156,14 @@ input[type=file]::file-selector-button {
 .verlauf-inhalt:has(.frage) > .leer { display: none; }
 .chat-hinweis { padding: .75rem 1rem; border-radius: var(--radius); background: var(--arbeit-grund); color: var(--arbeit-text); font-size: .875rem; }
 
-.fuss { padding: .75rem 1.75rem; font-size: .75rem; color: var(--text-leise); }
+/* Notebook: Seite auf Bildschirmhöhe – scrollen nur der Verlauf (und eine lange Quellenliste), die Eingabe bleibt
+   unten sichtbar. Desktop wie Handy. */
+body:has(.notebook-seite) { height: 100dvh; overflow: hidden; }
+.notebook-seite { min-height: 0; }
+.notebook-seite .werkbank { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); }
+.notebook-seite .panel { min-height: 0; }
+.notebook-seite .panel-quellen { overflow: auto; }
+.notebook-seite .verlauf { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column-reverse; }
 
 /* Präsentation „Folienleiste“: Leiste links, Folie rechts, Quellen der Folie darunter (Handy: Aufklapper statt Leiste) */
 .praes-karte { padding: .75rem 1rem; border: 1px solid var(--linie); border-radius: var(--radius); background: var(--flaeche); display: grid; gap: .4rem; font-size: .875rem; }
@@ -211,14 +218,13 @@ input[type=file]::file-selector-button {
   .eingabe textarea { font-size: 1rem; }
 }
 
-/* Desktop: zwei Spalten mit eigenem Scrollbereich; der Verlauf beginnt unten (column-reverse) */
+/* Desktop: zwei Spalten mit eigenem Scrollbereich (Höhe siehe .notebook-seite); der Verlauf beginnt unten */
 @media (min-width: 900px) {
   .umschalter { display: none; }
-  .werkbank { grid-template-columns: 23rem minmax(0, 1fr); height: calc(100dvh - var(--kopf-hoehe) - 9.5rem); min-height: 30rem; }
+  .werkbank { grid-template-columns: 23rem minmax(0, 1fr); }
   /* Polster mit Gegenrand: der Fokusring (3 px + 2 px) bleibt im abgeschnittenen Panel sichtbar */
   .panel { overflow: hidden; padding: 6px; margin: -6px; }
-  .panel-quellen { overflow: auto; padding-right: .5rem; }
-  .verlauf { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column-reverse; padding-right: .5rem; }
+  .panel-quellen, .verlauf { padding-right: .5rem; }
   .folienleiste { grid-template-columns: 15rem minmax(0, 1fr); align-items: start; }
   .folien-nav { display: grid; gap: .4rem; position: sticky; top: 1rem; padding: .75rem; border: 1px solid var(--linie); border-radius: var(--radius); background: var(--flaeche); }
   .folien-nav .panel-titel { padding: 0 .6rem; }
@@ -234,7 +240,7 @@ input[type=file]::file-selector-button {
 @media print {
   @page { size: A4 landscape; margin: 12mm; }
   :root { background: #fff; }
-  .kopf, .fuss, .praes-aktionen, .folien-nav, .folien-wahl, .blaettern, .praes-zurueck, .meldung { display: none !important; }
+  .kopf, .praes-aktionen, .folien-nav, .folien-wahl, .blaettern, .praes-zurueck, .meldung { display: none !important; }
   .inhalt { max-width: none; padding: 0; }
   .folienleiste { display: block; }
   .folie-block.folie-aus { display: grid; }

@@ -86,7 +86,7 @@ export default async function Notebook({ params, searchParams }) {
   return (
     <>
       <Kopf email={user.email} titel={notebook.title} />
-      <main className="inhalt">
+      <main className="inhalt notebook-seite">
         {/* Fortschritt der Verarbeitung: solange etwas läuft, alle 3 s neu laden */}
         {laeuft && !loeschen && <meta httpEquiv="refresh" content="3" />}
         <h1>{notebook.title}</h1>
