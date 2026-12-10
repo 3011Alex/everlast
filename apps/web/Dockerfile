@@ -16,7 +16,7 @@ COPY apps/web apps/web
 RUN pnpm --filter @everlast/web build
 
 # Laufzeit: distroless (keine Shell, kein Paketmanager), Nutzer nonroot; Dateien gehören root und sind nur lesbar
-FROM gcr.io/distroless/nodejs26-debian13@sha256:f85ef9442fcc1358b379e2dd37e1514e08f02cf3df92bb3f87be946c05507b0b
+FROM gcr.io/distroless/nodejs26-debian13@sha256:a307edfda334371b461bf80568737212ebe54ce19db8d52a258b97b89d9350ed
 ARG REVISION=unbekannt
 LABEL org.opencontainers.image.source="https://github.com/3011Alex/everlast" \
       org.opencontainers.image.revision="${REVISION}"
