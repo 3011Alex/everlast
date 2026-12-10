@@ -9,6 +9,7 @@
   "dependencies": {
     "@everlast/sentry": "workspace:*",
     "pg": "8.23.1",
+    "undici": "8.12.4",
     "unpdf": "2.2.3"
   },
   "devDependencies": {

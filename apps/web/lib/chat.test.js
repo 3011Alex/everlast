@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { antwort as fakeAntwort } from '../../../tests/fake-ollama/server.js';
-import { NUM_CTX, NUM_PREDICT, ollamaText, promptBauen, zitateAuswerten } from './chat.js';
+import { laufzeitMs, mussErneuern, NUM_CTX, NUM_PREDICT, ollamaText, promptBauen, zitateAuswerten } from './chat.js';
 import { sse, sseLesen } from './sse.js';
 
 const titel = new Map([['q1', 'Deiche'], ['q2', 'Watt']]);
@@ -111,5 +111,25 @@ describe('SSE', () => {
       { event: 'delta', daten: { text: 'Hallo\nWelt' } },
       { event: 'fertig', daten: {} },
     ]);
+  });
+});
+
+describe('Laufzeit und Token', () => {
+  test('Laufzeit aus CHAT_LAUFZEIT_S, sonst 180 s', () => {
+    expect(laufzeitMs('900')).toBe(900_000);
+    expect(laufzeitMs(undefined)).toBe(180_000);
+    expect(laufzeitMs('abc')).toBe(180_000);
+    expect(laufzeitMs('0')).toBe(180_000);
+    expect(laufzeitMs('99999999')).toBe(3_000_000);
+  });
+
+  test('Token wird erneuert, wenn es vor dem spätesten Speichern abliefe', () => {
+    const jetzt = 1_000_000_000_000;
+    const ablauf = (s) => (jetzt + s * 1000) / 1000;
+    // Laufzeit 900 s + 1 min Puffer = 960 s
+    expect(mussErneuern(ablauf(959), 900_000, jetzt)).toBe(true);
+    expect(mussErneuern(ablauf(961), 900_000, jetzt)).toBe(false);
+    // Standard 180 s: Schwelle 240 s (smoke.sh lässt die Session in 200 s ablaufen)
+    expect(mussErneuern(ablauf(200), 180_000, jetzt)).toBe(true);
   });
 });

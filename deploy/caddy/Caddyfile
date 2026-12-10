@@ -1,0 +1,77 @@
+# Caddy im Live-Aufbau (deploy/docker-compose.truenas.yml): Eingang, Supabase-API und Ausgang zum Sprachmodell.
+{
+	admin off
+	auto_https off
+}
+
+(sicherheit) {
+	# Uploads max. 20 MB (+ Formular-Overhead); größere Anfragen weist schon Caddy ab
+	request_body {
+		max_size 21MB
+	}
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		# Zweite Sicherung neben „Antworten nur als Text“: keine fremden Bilder, Verbindungen, Formularziele
+		Content-Security-Policy "img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'self'; frame-ancestors 'none'"
+		-Server
+	}
+}
+
+# Eingang: Host-Port 3015, davor der Cloudflare-Tunnel (HTTPS, HSTS und Rate-Limit dort). Der Host-Header bleibt
+# erhalten – die App vergleicht ihn mit dem Origin (CSRF-Schutz).
+:8080 {
+	import sicherheit
+	reverse_proxy web:3000
+}
+
+# Supabase-API nur im internen Netz (Alias „api“), an Stelle von Kong: Pfad-Präfix ab, weiter an den Dienst. Prüfen
+# müssen die Dienste selbst (PostgREST, Storage und Auth das JWT, die Edge Function den Nutzer) – kein Weg von außen.
+:8000 {
+	request_body {
+		max_size 21MB
+	}
+	# Wie das Supabase-Gateway: Ohne Authorization gilt der apikey als Bearer-Token (Storage verlangt den Header)
+	@nurApikey {
+		not header Authorization *
+		header Apikey *
+	}
+	request_header @nurApikey Authorization "Bearer {http.request.header.Apikey}"
+	handle_path /auth/v1/* {
+		reverse_proxy auth:9999
+	}
+	handle_path /rest/v1/* {
+		reverse_proxy rest:3000
+	}
+	handle_path /storage/v1/* {
+		reverse_proxy storage:5000
+	}
+	handle_path /functions/v1/* {
+		reverse_proxy functions:9000
+	}
+	respond 404
+}
+
+# Ausgang zum Sprachmodell (Alias „llm“): nur Inferenz. Modelle laden, löschen oder kopieren, die Warteschlange
+# reservieren oder andere Geräte im LAN ansprechen kann eine kompromittierte App so nicht.
+:11434 {
+	@inferenz {
+		method POST
+		path /api/chat /api/embed
+	}
+	@lesen {
+		method GET
+		path /api/tags /api/version
+	}
+	handle @inferenz {
+		reverse_proxy {$LLM_ZIEL} {
+			# Antwort-Stream sofort weiterreichen
+			flush_interval -1
+		}
+	}
+	handle @lesen {
+		reverse_proxy {$LLM_ZIEL}
+	}
+	respond 403
+}

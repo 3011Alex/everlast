@@ -1,0 +1,27 @@
+# Nur für scripts/live-test.sh: der Live-Aufbau mit lokal gebauten Images, der Konfiguration aus dem
+# Arbeitsverzeichnis statt aus GitHub und dem Fake-LLM statt der Ampel. Projektverzeichnis ist der Repo-Root.
+services:
+  konfig:
+    command:
+      - rm -rf /konfig/repo && mkdir -p /konfig/repo && cp -a /quelle/deploy /quelle/supabase /konfig/repo/ && echo live-test >/konfig/commit
+    volumes: ["./:/quelle:ro"]
+
+  # Antwortet erst nach 11 s (wie eine Warteschlange, die die Header zurückhält): smoke.sh erwartet „wartet“
+  fake-llm:
+    image: node:26-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389
+    command: ["node", "/app/server.js"]
+    environment:
+      FAKE_CHAT_WARTEN_MS: "11000"
+    volumes: ["./tests/fake-ollama:/app:ro"]
+    user: "65534:65534"
+    read_only: true
+    networks: [intern]
+
+  web:
+    image: ${WEB_IMAGE:?}
+  worker:
+    image: ${WORKER_IMAGE:?}
+
+  # Supabase-API nur für die Admin-Aufrufe von smoke.sh (Testnutzer anlegen, Storage prüfen)
+  caddy:
+    ports: ["127.0.0.1:54399:8000"]

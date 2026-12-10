@@ -6,7 +6,7 @@ SUPABASE_EXCLUDE := realtime,imgproxy,logflare,vector,supavisor
 # Herkunft der Images für release/up/e2e: lokal bauen oder die von release.yml signierten aus GHCR (Gate Signatur)
 export QUELLE ?= lokal
 
-.PHONY: help doctor scan db-up db-down db-reset test-db test-ingest lint-migrations up down fake-llm release rollback smoke e2e
+.PHONY: help doctor scan db-up db-down db-reset test-db test-ingest lint-migrations up down fake-llm release rollback smoke e2e live-test
 
 help: ## Diese Übersicht
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*## "}{printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
@@ -65,3 +65,6 @@ smoke: ## Smoke-Test gegen http://notebook.localhost
 
 e2e: ## Release-Prozess Ende-zu-Ende nachweisen (setzt den Stack neu auf)
 	bash scripts/e2e.sh
+
+live-test: ## Live-Aufbau (deploy/docker-compose.truenas.yml) mit Test-Schlüsseln und Fake-LLM nachbauen und prüfen
+	bash scripts/live-test.sh

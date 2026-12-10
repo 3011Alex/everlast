@@ -22,12 +22,14 @@ export default function Chat({ notebookId, children }) {
   const [laeuft, setLaeuft] = useState(false);
   const [fehler, setFehler] = useState(null);
   const [ansage, setAnsage] = useState('');
+  const [wartet, setWartet] = useState(false);
 
   async function absenden(e) {
     e.preventDefault();
     setGestellt(frage);
     setAntwort('');
     setFehler(null);
+    setWartet(false);
     setLaeuft(true);
     setAnsage('Antwort läuft …');
     let fertig = false;
@@ -43,7 +45,11 @@ export default function Chat({ notebookId, children }) {
       }
       let ende = false;
       for await (const { event, daten } of sseLesen(res.body)) {
-        if (event === 'delta') setAntwort((a) => a + daten.text);
+        if (event === 'wartet') setWartet(true);
+        if (event === 'delta') {
+          setWartet(false);
+          setAntwort((a) => a + daten.text);
+        }
         if (event === 'fehler') {
           ende = true;
           setFehler(daten.meldung);
@@ -66,6 +72,7 @@ export default function Chat({ notebookId, children }) {
       setFehler('Verbindung unterbrochen.');
     } finally {
       setLaeuft(false);
+      setWartet(false);
       if (!fertig) setAnsage(''); // sonst wird „Antwort läuft …“ bei der nächsten Frage nicht erneut angesagt
     }
   }
@@ -79,6 +86,12 @@ export default function Chat({ notebookId, children }) {
           {gestellt && (laeuft || antwort) && <p className="blase antwort">{antwort || '…'}</p>}
         </div>
       </div>
+      {wartet && (
+        <p className="warte-hinweis" role="status">
+          Deine Frage wartet beim Sprachmodell oder wird vorbereitet – das kann einige Minuten dauern. Bitte dieses
+          Fenster offen lassen.
+        </p>
+      )}
       {fehler && <p className="meldung" role="alert">{fehler}</p>}
       <p className="nur-vorlesen" aria-live="polite">{ansage}</p>
       <form className="eingabe" onSubmit={absenden}>

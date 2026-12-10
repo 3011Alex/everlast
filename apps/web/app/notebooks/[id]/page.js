@@ -124,6 +124,7 @@ export default async function Notebook({ params, searchParams }) {
                 </li>
               ))}
             </ul>
+            {laeuft && <p className="leer">Die Verarbeitung läuft im Hintergrund und kann einige Minuten dauern.</p>}
             {quellen.some((q) => q.status === 'ready') && (
               <div className="praes-karte">
                 <strong>Präsentation</strong>

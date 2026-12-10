@@ -9,6 +9,7 @@ import { fork } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import pg from 'pg';
+import { Agent, fetch as llmFetch } from 'undici';
 import { PARSER_ARGS } from './kindprozess.js';
 import { fehlerMelden, sentryLeeren, sentryStarten } from '@everlast/sentry';
 import { zerlegen } from './zerlegen.js';
@@ -32,7 +33,10 @@ const VT_S = 120; // Sichtbarkeit einer gelesenen Nachricht; wird während der A
 const DIMENSIONEN = 1024;
 const QUEUE = 'ingest';
 const QUEUE_PRAES = 'praesentation';
-const PRAES_ZEITLIMIT_MS = 15 * 60_000;
+// Live zählt die Wartezeit beim GPU-Server mit – dort höher gesetzt (deploy/docker-compose.truenas.yml)
+const PRAES_ZEITLIMIT_MIN = Number(umgebung('PRAES_ZEITLIMIT_MIN', '15'));
+if (!(PRAES_ZEITLIMIT_MIN > 0 && PRAES_ZEITLIMIT_MIN <= 120)) throw new Error('PRAES_ZEITLIMIT_MIN: 1 bis 120');
+const PRAES_ZEITLIMIT_MS = PRAES_ZEITLIMIT_MIN * 60_000;
 sentryStarten({ beenden: true });
 
 // Fehler, bei denen ein erneuter Versuch nichts ändert: Quelle sofort auf failed. Die Meldung sieht der Nutzer.
@@ -118,16 +122,25 @@ function lesenImKindprozess(typ, daten) {
   });
 }
 
+// Aufrufe an das Sprachmodell. Live steht davor eine Warteschlange, die die Antwort-Header erst schickt, wenn die
+// Anfrage dran ist; Nodes fetch gäbe nach 5 min ohne Header auf (headersTimeout). Die Dauer begrenzt das Signal.
+// X-Ampel-Vorrang: Hier wartet ein Mensch (ohne Warteschlange wirkungslos).
+const ohneZeitgrenze = new Agent({ headersTimeout: 0, bodyTimeout: 0 });
+const llmAnfrage = (pfad, daten, signal) => llmFetch(`${LLM_BASE_URL}${pfad}`, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json', 'X-Ampel-Vorrang': '1' },
+  body: JSON.stringify(daten),
+  signal,
+  dispatcher: ohneZeitgrenze,
+});
+
+// Embeddings auf der CPU (num_gpu 0): bge-m3 ist klein, und eine GPU-Warteschlange davor lässt sie gleich durch
 async function embeddings(texte) {
   const vektoren = [];
   for (let i = 0; i < texte.length; i += 16) {
     const stapel = texte.slice(i, i + 16);
-    const res = await fetch(`${LLM_BASE_URL}/api/embed`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: EMBED_MODEL, input: stapel }),
-      signal: AbortSignal.timeout(300_000),
-    });
+    const res = await llmAnfrage('/api/embed', { model: EMBED_MODEL, input: stapel, options: { num_gpu: 0 } },
+      AbortSignal.timeout(300_000));
     if (!res.ok) throw new Error(`Embeddings: HTTP ${res.status}`);
     const { embeddings: e } = await res.json();
     if (e?.length !== stapel.length || e.some((v) => v.length !== DIMENSIONEN)) {
@@ -264,19 +277,14 @@ async function praesentieren({ msg_id: msgId, read_ct: versuche, message }) {
       'select source_id, titel, page, content from public.praesentation_abschnitte($1, $2)', [id, MAX_ABSCHNITTE]);
     const abschnitte = auswaehlen(stichprobe);
     if (abschnitte.length === 0) throw new Endgueltig('Keine verarbeiteten Quellen');
-    const res = await fetch(`${LLM_BASE_URL}/api/chat`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: CHAT_MODEL,
-        messages: promptBauen(abschnitte),
-        stream: true,
-        think: false,
-        format: SCHEMA,
-        options: { temperature: 0.2, num_ctx: NUM_CTX, num_predict: NUM_PREDICT },
-      }),
-      signal: abbruch.signal,
-    });
+    const res = await llmAnfrage('/api/chat', {
+      model: CHAT_MODEL,
+      messages: promptBauen(abschnitte),
+      stream: true,
+      think: false,
+      format: SCHEMA,
+      options: { temperature: 0.2, num_ctx: NUM_CTX, num_predict: NUM_PREDICT },
+    }, abbruch.signal);
     if (!res.ok) throw new Error(`LLM: HTTP ${res.status}`);
     const antwort = await streamLesen(res.body);
     if (antwort.doneReason === 'length') throw new Endgueltig('Antwort des Modells zu lang');

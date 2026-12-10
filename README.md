@@ -7,6 +7,38 @@ der Schwerpunkt liegt auf der Infrastruktur drumherum.
 > **Status: alle Etappen umgesetzt** ([Roadmap](#roadmap)); die Cloud-Module werden nur geplant und getestet.
 > Nichts in dieser README behauptet einen Stand, der nicht im Repo nachprüfbar ist.
 
+## Live-Demo
+
+**https://everlast.auresmedia.de** – Zugang auf Anfrage (keine offene Registrierung).
+
+Für das Live-Deployment habe ich bewusst meinen eigenen TrueNAS-Server gewählt statt Vercel und Supabase Cloud:
+
+- **0 € laufende Kosten.** Die Cloud-Module bleiben, was sie sind: geplant und getestet, nie angewendet.
+- **Eigene GPUs statt CPU-Modell.** Antworten kommen von gemma4:31b auf zwei RTX 5070 Ti. Die Karten teile ich mit
+  meinen anderen Anwendungen über eine Warteschlange vor Ollama. Eine Frage kann deshalb einige Minuten warten;
+  die App sagt das an, statt stumm zu hängen.
+- **Gleiche Betriebsweise wie meine übrigen Anwendungen:** TrueNAS-App per Compose, ein geteilter Cloudflare-Tunnel,
+  kein offener Port am Router.
+
+```
+Browser ─HTTPS─> Cloudflare ─Tunnel─> NAS:3015 ─> Caddy ─> Web-App
+                       internes Netz ohne LAN/Internet: Web-App, Worker, Postgres, Auth, PostgREST, Storage, Edge Runtime
+                       einziger Weg nach draußen: Caddy reicht nur Inferenz (/api/chat, /api/embed) und die
+                       Modell-Liste an die GPU-Warteschlange weiter
+```
+
+Was live anders ist als im Rest dieser README:
+
+| Im Repo | Live |
+|---|---|
+| Blue/Green mit Release-Gates (lokal und in CI belegt) | ein Stand; Update = neuer Commit in der App, Migrationen laufen vor dem Start |
+| Supabase Cloud (nur Plan), lokal Supabase-CLI | Supabase self-hosted, Caddy statt Kong, eigene Schlüssel |
+| Sentry | aus – die App hat live keinen Weg ins Internet |
+| Signaturprüfung als Release-Gate (cosign) | Images per Commit aus GHCR; signiert und geprüft in `release.yml`, auf dem NAS nicht erneut |
+
+`make live-test` baut genau diese Compose-Datei mit frischen Schlüsseln und einem Fake-LLM nach und prüft sie
+(Smoke-Test, Abschottung, Konto anlegen, Neustart mit Daten) – auch in CI. Ablauf und Betrieb: [deploy/DEPLOY.md](deploy/DEPLOY.md).
+
 ## Ziele
 
 - **Infrastructure as Code mit OpenTofu** – der lokale Stack wird angewendet; Cloud-Module (AWS-Organisation,
