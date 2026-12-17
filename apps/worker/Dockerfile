@@ -2,7 +2,7 @@
 # Image des Ingest-Workers. Build-Kontext ist der Repo-Root (pnpm-Workspace): docker build -f apps/worker/Dockerfile .
 # Basis-Images per Digest gepinnt, direkt im FROM (so kann Dependabot sie aktualisieren).
 
-FROM node:26-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS build
+FROM node:26-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS build
 WORKDIR /repo
 RUN npm install --global --ignore-scripts pnpm@12.26.0
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
